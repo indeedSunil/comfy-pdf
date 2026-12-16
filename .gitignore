@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.toolchain/
+src-tauri/target/
+*.tmp
+.DS_Store

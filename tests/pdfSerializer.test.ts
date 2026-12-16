@@ -1,0 +1,624 @@
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+import {
+  APP_ANNOT_PREFIX,
+  EF_MARGIN_CATALOG_KEY,
+  extractAnnotationsAndDisplayPdf,
+  isMarginAnnotation,
+  readAnnotationsFromPdf,
+  writeAnnotationsToPdf,
+} from '../src/core/pdfSerializer';
+import type {
+  HighlightAnnotation,
+  ImageAnnotation,
+  InkAnnotation,
+  NoteAnnotation,
+  ShapeAnnotation,
+  TextAnnotation,
+} from '../src/types/annotations';
+
+async function createThirdPartyAnnotatedPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page1 = doc.addPage([612, 792]);
+  const page2 = doc.addPage([612, 792]);
+  doc.addPage([612, 792]);
+
+  const hlRef = doc.context.register(
+    doc.context.obj({
+      Type: 'Annot',
+      Subtype: 'Highlight',
+      Rect: [54, 378, 480, 395],
+      QuadPoints: [54, 395, 480, 395, 54, 378, 480, 378],
+      C: [1, 0.92, 0.23],
+      CA: 0.42,
+      F: 4,
+      NM: PDFString.of('sample-native-highlight-1'),
+      P: page1.ref,
+    })
+  );
+  page1.node.set(PDFName.of('Annots'), doc.context.obj([hlRef]));
+
+  const inkRef = doc.context.register(
+    doc.context.obj({
+      Type: 'Annot',
+      Subtype: 'Ink',
+      Rect: [70, 232, 516, 288],
+      InkList: [[80, 260, 120, 275, 160, 250]],
+      C: [0, 0.47, 0.83],
+      CA: 0.95,
+      BS: { Type: 'Border', W: 3 },
+      F: 4,
+      NM: PDFString.of('sample-native-ink-1'),
+      P: page2.ref,
+    })
+  );
+  page2.node.set(PDFName.of('Annots'), doc.context.obj([inkRef]));
+
+  return doc.save();
+}
+
+async function createPdfWithLink(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([612, 792]);
+  const linkDict = doc.context.obj({
+    Type: 'Annot',
+    Subtype: 'Link',
+    Rect: [50, 700, 180, 720],
+    A: {
+      Type: 'Action',
+      S: 'URI',
+      URI: PDFString.of('https://example.com'),
+    },
+  });
+  const linkRef = doc.context.register(linkDict);
+  page.node.set(PDFName.of('Annots'), doc.context.obj([linkRef]));
+  return doc.save();
+}
+
+function getPageAnnotSubtypesAndNames(pdfDoc: PDFDocument, pageIndex: number) {
+  const page = pdfDoc.getPages()[pageIndex];
+  const raw = page.node.get(PDFName.of('Annots'));
+  const arr = raw ? pdfDoc.context.lookup(raw) : undefined;
+  if (!(arr instanceof PDFArray)) return [];
+  const items: Array<{ subtype: string; nm: string | null; hasAp: boolean }> = [];
+  for (let i = 0; i < arr.size(); i++) {
+    const d = pdfDoc.context.lookup(arr.get(i));
+    if (!(d instanceof PDFDict)) continue;
+    const sub = d.get(PDFName.of('Subtype'));
+    const nm = d.get(PDFName.of('NM'));
+    const ap = pdfDoc.context.lookup(d.get(PDFName.of('AP')));
+    let hasAp = false;
+    if (ap instanceof PDFDict) {
+      const n = pdfDoc.context.lookup(ap.get(PDFName.of('N')));
+      hasAp = n instanceof PDFRawStream;
+    }
+    items.push({
+      subtype: sub instanceof PDFName ? sub.decodeText() : 'Unknown',
+      nm: nm instanceof PDFString ? nm.decodeText() : null,
+      hasAp,
+    });
+  }
+  return items;
+}
+
+describe('pdfSerializer', () => {
+  it('round-trips Highlight & Ink annotations with /AP streams while preserving /Link objects', async () => {
+    const baseBytes = await createPdfWithLink();
+
+    const hl: HighlightAnnotation = {
+      id: 'hl-uuid-1',
+      type: 'highlight',
+      pageIndex: 0,
+      quads: [[60, 620, 220, 620, 60, 604, 220, 604]],
+      color: '#FFE666',
+      opacity: 0.42,
+      text: 'Important phrase',
+      createdByApp: true,
+    };
+
+    const ink: InkAnnotation = {
+      id: 'ink-uuid-1',
+      type: 'ink',
+      pageIndex: 0,
+      strokes: [
+        [
+          { x: 100, y: 400 },
+          { x: 140, y: 425 },
+          { x: 190, y: 410 },
+        ],
+      ],
+      color: '#0078D4',
+      opacity: 1,
+      strokeWidth: 3,
+      createdByApp: true,
+    };
+
+    const savedBytes = await writeAnnotationsToPdf(baseBytes, [hl, ink]);
+    const reloadedDoc = await PDFDocument.load(savedBytes);
+    const rawAnnots = getPageAnnotSubtypesAndNames(reloadedDoc, 0);
+
+    expect(rawAnnots).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+      { subtype: 'Highlight', nm: `${APP_ANNOT_PREFIX}hl-uuid-1`, hasAp: true },
+      { subtype: 'Ink', nm: `${APP_ANNOT_PREFIX}ink-uuid-1`, hasAp: true },
+    ]);
+
+    const hydrated = await readAnnotationsFromPdf(savedBytes);
+    expect(hydrated).toHaveLength(2);
+    expect(hydrated[0]).toMatchObject({
+      id: 'hl-uuid-1',
+      type: 'highlight',
+      color: '#FFE666',
+      createdByApp: true,
+      text: 'Important phrase',
+    });
+    expect(hydrated[1]).toMatchObject({
+      id: 'ink-uuid-1',
+      type: 'ink',
+      color: '#0078D4',
+      strokeWidth: 3,
+      createdByApp: true,
+    });
+  });
+
+  it('remains idempotent across repeated autosaves without duplicating annotations', async () => {
+    const baseBytes = await createPdfWithLink();
+    const hl: HighlightAnnotation = {
+      id: 'autosave-hl',
+      type: 'highlight',
+      pageIndex: 0,
+      quads: [[80, 500, 200, 500, 80, 486, 200, 486]],
+      color: '#A6F4A0',
+      opacity: 0.42,
+      createdByApp: true,
+    };
+
+    const save1 = await writeAnnotationsToPdf(baseBytes, [hl]);
+    const save2 = await writeAnnotationsToPdf(save1, [hl]);
+    const save3 = await writeAnnotationsToPdf(save2, [hl]);
+
+    const doc = await PDFDocument.load(save3);
+    const rawAnnots = getPageAnnotSubtypesAndNames(doc, 0);
+    expect(rawAnnots).toHaveLength(2); // 1 Link + 1 Highlight (zero duplicates)
+  });
+
+  it('hydrates third-party annotations, deletes them cleanly, and keeps untouched ones', async () => {
+    const sampleBytes = await createThirdPartyAnnotatedPdf();
+    const hydrated = await readAnnotationsFromPdf(sampleBytes);
+    expect(hydrated.map((a) => a.pdfName)).toEqual([
+      'sample-native-highlight-1',
+      'sample-native-ink-1',
+    ]);
+
+    const appInk: InkAnnotation = {
+      id: 'new-app-ink',
+      type: 'ink',
+      pageIndex: 2,
+      strokes: [
+        [
+          { x: 90, y: 300 },
+          { x: 180, y: 340 },
+        ],
+      ],
+      color: '#D92B2B',
+      opacity: 1,
+      strokeWidth: 4,
+      createdByApp: true,
+    };
+
+    const updatedBytes = await writeAnnotationsToPdf(
+      sampleBytes,
+      [...hydrated.filter((a) => a.pdfName !== 'sample-native-ink-1'), appInk],
+      new Set(['sample-native-ink-1'])
+    );
+
+    const after = await readAnnotationsFromPdf(updatedBytes);
+    expect(after.map((a) => a.pdfName)).toEqual([
+      'sample-native-highlight-1',
+      `${APP_ANNOT_PREFIX}new-app-ink`,
+    ]);
+  });
+
+  it('extractAnnotationsAndDisplayPdf strips only /Highlight and /Ink for display while keeping /Link', async () => {
+    const baseBytes = await createPdfWithLink();
+    const hl: HighlightAnnotation = {
+      id: 'disp-hl',
+      type: 'highlight',
+      pageIndex: 0,
+      quads: [[60, 620, 220, 620, 60, 604, 220, 604]],
+      color: '#8CE8FF',
+      opacity: 0.42,
+      createdByApp: true,
+    };
+    const withAnnot = await writeAnnotationsToPdf(baseBytes, [hl]);
+
+    const { annotations, displayPdfBytes } = await extractAnnotationsAndDisplayPdf(withAnnot);
+    expect(annotations).toHaveLength(1);
+
+    const displayDoc = await PDFDocument.load(displayPdfBytes);
+    const remaining = getPageAnnotSubtypesAndNames(displayDoc, 0);
+    expect(remaining).toEqual([{ subtype: 'Link', nm: null, hasAp: false }]);
+  });
+
+  it('round-trips /FreeText annotations with bold, italic, underline, serif font, /AP stream, and display stripping', async () => {
+    const baseBytes = await createPdfWithLink();
+    const textAnnot: TextAnnotation = {
+      id: 'txt-uuid-1',
+      type: 'text',
+      pageIndex: 0,
+      x: 72,
+      y: 650,
+      width: 220,
+      text: 'Important clause\nSecond line',
+      fontFamily: 'serif',
+      fontSize: 16,
+      color: '#D92B2B',
+      bold: true,
+      italic: true,
+      underline: true,
+      createdByApp: true,
+    };
+
+    const savedOnce = await writeAnnotationsToPdf(baseBytes, [textAnnot]);
+    const savedTwice = await writeAnnotationsToPdf(savedOnce, [textAnnot]);
+
+    const reloadedDoc = await PDFDocument.load(savedTwice);
+    const rawAnnots = getPageAnnotSubtypesAndNames(reloadedDoc, 0);
+    expect(rawAnnots).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+      { subtype: 'FreeText', nm: `${APP_ANNOT_PREFIX}txt-uuid-1`, hasAp: true },
+    ]);
+
+    const hydrated = await readAnnotationsFromPdf(savedTwice);
+    expect(hydrated).toHaveLength(1);
+    expect(hydrated[0]).toMatchObject({
+      id: 'txt-uuid-1',
+      type: 'text',
+      fontFamily: 'serif',
+      fontSize: 16,
+      color: '#D92B2B',
+      bold: true,
+      italic: true,
+      underline: true,
+      text: 'Important clause\nSecond line',
+      createdByApp: true,
+    });
+
+    const { annotations: strippedAnnots, displayPdfBytes } =
+      await extractAnnotationsAndDisplayPdf(savedTwice);
+    expect(strippedAnnots).toHaveLength(1);
+    const displayDoc = await PDFDocument.load(displayPdfBytes);
+    expect(getPageAnnotSubtypesAndNames(displayDoc, 0)).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+    ]);
+  });
+
+  it('round-trips a no-border (strokeWidth 0) filled shape', async () => {
+    const baseBytes = await createPdfWithLink();
+    const noBorder: ShapeAnnotation = {
+      id: 'shape-noborder-1',
+      type: 'shape',
+      shapeKind: 'rect',
+      pageIndex: 0,
+      x1: 60,
+      y1: 540,
+      x2: 180,
+      y2: 460,
+      color: '#0078D4',
+      fillColor: '#0078D4',
+      strokeWidth: 0,
+      opacity: 1,
+      createdByApp: true,
+    };
+    const saved = await writeAnnotationsToPdf(baseBytes, [noBorder]);
+    const hydrated = await readAnnotationsFromPdf(saved);
+    expect(hydrated).toHaveLength(1);
+    expect(hydrated[0]).toMatchObject({ type: 'shape', strokeWidth: 0, fillColor: '#0078D4' });
+  });
+
+  it('round-trips /Square, /Circle, /Line shapes and /Text sticky notes with /AP streams and idempotency', async () => {
+    const baseBytes = await createPdfWithLink();
+    const rectShape: ShapeAnnotation = {
+      id: 'shape-rect-1',
+      type: 'shape',
+      shapeKind: 'rect',
+      pageIndex: 0,
+      x1: 60,
+      y1: 540,
+      x2: 180,
+      y2: 460,
+      color: '#D92B2B',
+      fillColor: '#D92B2B',
+      strokeWidth: 2.5,
+      opacity: 1,
+      createdByApp: true,
+    };
+    const circleShape: ShapeAnnotation = {
+      id: 'shape-circle-1',
+      type: 'shape',
+      shapeKind: 'circle',
+      pageIndex: 0,
+      x1: 220,
+      y1: 540,
+      x2: 320,
+      y2: 440,
+      color: '#0078D4',
+      fillColor: 'transparent',
+      strokeWidth: 3,
+      opacity: 1,
+      createdByApp: true,
+    };
+    const lineShape: ShapeAnnotation = {
+      id: 'shape-line-1',
+      type: 'shape',
+      shapeKind: 'line',
+      pageIndex: 0,
+      x1: 70,
+      y1: 400,
+      x2: 260,
+      y2: 360,
+      color: '#16803C',
+      fillColor: 'transparent',
+      strokeWidth: 2,
+      opacity: 1,
+      createdByApp: true,
+    };
+    const note: NoteAnnotation = {
+      id: 'note-1',
+      type: 'note',
+      pageIndex: 0,
+      x: 360,
+      y: 520,
+      color: '#FFF176',
+      text: 'Double-check section 4',
+      createdByApp: true,
+    };
+
+    const save1 = await writeAnnotationsToPdf(baseBytes, [
+      rectShape,
+      circleShape,
+      lineShape,
+      note,
+    ]);
+    const save2 = await writeAnnotationsToPdf(save1, [
+      rectShape,
+      circleShape,
+      lineShape,
+      note,
+    ]);
+
+    const reloaded = await PDFDocument.load(save2);
+    expect(getPageAnnotSubtypesAndNames(reloaded, 0)).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+      { subtype: 'Square', nm: `${APP_ANNOT_PREFIX}shape-rect-1`, hasAp: true },
+      { subtype: 'Circle', nm: `${APP_ANNOT_PREFIX}shape-circle-1`, hasAp: true },
+      { subtype: 'Line', nm: `${APP_ANNOT_PREFIX}shape-line-1`, hasAp: true },
+      { subtype: 'Text', nm: `${APP_ANNOT_PREFIX}note-1`, hasAp: true },
+    ]);
+
+    const hydrated = await readAnnotationsFromPdf(save2);
+    expect(hydrated).toHaveLength(4);
+    expect(hydrated[0]).toMatchObject({
+      id: 'shape-rect-1',
+      type: 'shape',
+      shapeKind: 'rect',
+      color: '#D92B2B',
+      fillColor: '#D92B2B',
+    });
+    expect(hydrated[1]).toMatchObject({
+      id: 'shape-circle-1',
+      type: 'shape',
+      shapeKind: 'circle',
+      fillColor: 'transparent',
+    });
+    expect(hydrated[2]).toMatchObject({
+      id: 'shape-line-1',
+      type: 'shape',
+      shapeKind: 'line',
+      x1: 70,
+      y1: 400,
+      x2: 260,
+      y2: 360,
+    });
+    expect(hydrated[3]).toMatchObject({
+      id: 'note-1',
+      type: 'note',
+      color: '#FFF176',
+      text: 'Double-check section 4',
+    });
+
+    const { annotations: stripped, displayPdfBytes } =
+      await extractAnnotationsAndDisplayPdf(save2);
+    expect(stripped).toHaveLength(4);
+    const displayDoc = await PDFDocument.load(displayPdfBytes);
+    expect(getPageAnnotSubtypesAndNames(displayDoc, 0)).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+    ]);
+  });
+
+  it('round-trips Image /Stamp annotations with /AP Form XObject and idempotency', async () => {
+    // 1x1 red RGBA PNG
+    const tinyPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+    const baseBytes = await createPdfWithLink();
+
+    const imgAnnot: ImageAnnotation = {
+      id: 'img-stamp-1',
+      type: 'image',
+      pageIndex: 0,
+      x: 120,
+      y: 620,
+      width: 140,
+      height: 90,
+      mimeType: 'image/png',
+      dataBase64: tinyPngBase64,
+      aspectRatio: 140 / 90,
+      opacity: 1,
+      createdByApp: true,
+    };
+
+    const save1 = await writeAnnotationsToPdf(baseBytes, [imgAnnot]);
+    const save2 = await writeAnnotationsToPdf(save1, [imgAnnot]);
+
+    const reloaded = await PDFDocument.load(save2);
+    expect(getPageAnnotSubtypesAndNames(reloaded, 0)).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+      { subtype: 'Stamp', nm: `${APP_ANNOT_PREFIX}img-stamp-1`, hasAp: true },
+    ]);
+
+    const hydrated = await readAnnotationsFromPdf(save2);
+    expect(hydrated).toHaveLength(1);
+    expect(hydrated[0]).toMatchObject({
+      id: 'img-stamp-1',
+      type: 'image',
+      x: 120,
+      y: 620,
+      width: 140,
+      height: 90,
+      mimeType: 'image/png',
+      dataBase64: tinyPngBase64,
+      createdByApp: true,
+    });
+
+    const { annotations: stripped, displayPdfBytes } =
+      await extractAnnotationsAndDisplayPdf(save2);
+    expect(stripped).toHaveLength(1);
+    const displayDoc = await PDFDocument.load(displayPdfBytes);
+    expect(getPageAnnotSubtypesAndNames(displayDoc, 0)).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+    ]);
+  });
+
+  it('stores side-margin ink, text, shapes, notes, and images privately in Catalog /EFMarginData without resizing page MediaBox', async () => {
+    const tinyPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+    const baseBytes = await createPdfWithLink(); // 612 x 792 page
+
+    const onPageHighlight: HighlightAnnotation = {
+      id: 'hl-onpage',
+      type: 'highlight',
+      pageIndex: 0,
+      quads: [[60, 700, 180, 700, 60, 684, 180, 684]],
+      color: '#FFE666',
+      opacity: 0.42,
+      createdByApp: true,
+    };
+    const leftInk: InkAnnotation = {
+      id: 'margin-ink-left',
+      type: 'ink',
+      pageIndex: 0,
+      strokes: [
+        [
+          { x: -160, y: 600, pressure: 0.5 },
+          { x: -40, y: 560, pressure: 0.5 },
+        ],
+      ],
+      color: '#F8FAFC',
+      opacity: 1,
+      strokeWidth: 3,
+      createdByApp: true,
+    };
+    const leftText: TextAnnotation = {
+      id: 'margin-text-left',
+      type: 'text',
+      pageIndex: 0,
+      x: -200,
+      y: 500,
+      width: 170,
+      text: 'Margin note — λ',
+      fontFamily: 'sans',
+      fontSize: 13,
+      color: '#1A1A1A',
+      bold: true,
+      italic: false,
+      underline: false,
+      createdByApp: true,
+    };
+    const rightShape: ShapeAnnotation = {
+      id: 'margin-shape-right',
+      type: 'shape',
+      shapeKind: 'rect',
+      pageIndex: 0,
+      x1: 635,
+      y1: 520,
+      x2: 745,
+      y2: 440,
+      color: '#0078D4',
+      fillColor: 'transparent',
+      strokeWidth: 2,
+      opacity: 1,
+      createdByApp: true,
+    };
+    const rightNote: NoteAnnotation = {
+      id: 'margin-note-right',
+      type: 'note',
+      pageIndex: 0,
+      x: 660,
+      y: 380,
+      color: '#FFF176',
+      text: 'Follow up in margin',
+      createdByApp: true,
+    };
+    const rightImage: ImageAnnotation = {
+      id: 'margin-img-right',
+      type: 'image',
+      pageIndex: 0,
+      x: 640,
+      y: 300,
+      width: 90,
+      height: 60,
+      mimeType: 'image/png',
+      dataBase64: tinyPngBase64,
+      aspectRatio: 1.5,
+      opacity: 1,
+      createdByApp: true,
+    };
+
+    expect(isMarginAnnotation(onPageHighlight, 612)).toBe(false);
+    expect(isMarginAnnotation(leftInk, 612)).toBe(true);
+    expect(isMarginAnnotation(leftText, 612)).toBe(true);
+    expect(isMarginAnnotation(rightShape, 612)).toBe(true);
+    expect(isMarginAnnotation(rightNote, 612)).toBe(true);
+    expect(isMarginAnnotation(rightImage, 612)).toBe(true);
+
+    const all = [onPageHighlight, leftInk, leftText, rightShape, rightNote, rightImage];
+    const save1 = await writeAnnotationsToPdf(baseBytes, all);
+    const save2 = await writeAnnotationsToPdf(save1, all);
+
+    const reloaded = await PDFDocument.load(save2);
+    // Page geometry must stay untouched
+    const page0 = reloaded.getPages()[0];
+    expect(page0.getWidth()).toBe(612);
+    expect(page0.getHeight()).toBe(792);
+
+    // Page /Annots contains only the original Link and on-page Highlight
+    expect(getPageAnnotSubtypesAndNames(reloaded, 0)).toEqual([
+      { subtype: 'Link', nm: null, hasAp: false },
+      { subtype: 'Highlight', nm: `${APP_ANNOT_PREFIX}hl-onpage`, hasAp: true },
+    ]);
+
+    // Catalog holds EdgeFlow private margin stream
+    expect(reloaded.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY))).toBeDefined();
+
+    // Round-trip hydration restores all 6 annotations identically
+    const hydrated = await readAnnotationsFromPdf(save2);
+    expect(hydrated).toHaveLength(6);
+    expect(hydrated.find((a) => a.id === 'margin-text-left')).toMatchObject({
+      type: 'text',
+      x: -200,
+      text: 'Margin note — λ',
+      bold: true,
+    });
+    expect(hydrated.find((a) => a.id === 'margin-img-right')).toMatchObject({
+      type: 'image',
+      x: 640,
+      width: 90,
+      dataBase64: tinyPngBase64,
+    });
+
+    // Clearing all margin annotations deletes /EFMarginData cleanly from Catalog
+    const cleaned = await writeAnnotationsToPdf(save2, [onPageHighlight]);
+    const cleanedDoc = await PDFDocument.load(cleaned);
+    expect(cleanedDoc.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY))).toBeUndefined();
+  });
+});

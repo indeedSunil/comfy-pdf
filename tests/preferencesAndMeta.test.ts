@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import {
+  extractPdfMetadata,
+  extractPdfOutline,
+  formatFileSize,
+  formatPageDimensions,
+  formatPdfInfoDate,
+} from '../src/core/pdfMetadata';
+import { writeAnnotationsToPdf } from '../src/core/pdfSerializer';
+import { hasPotentialEditableAnnotations } from '../src/core/pdfSerializerClient';
+import {
+  getDefaultPreferences,
+  loadPreferences,
+  PREFERENCES_STORAGE_KEY,
+  savePreferences,
+  type UserPreferences,
+} from '../src/core/preferences';
+
+class MemoryStorage {
+  private map = new Map<string, string>();
+
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+}
+
+describe('preferences persistence & validation', () => {
+  it('round-trips all user tool, style, dock, and sidebar preferences', () => {
+    const store = new MemoryStorage();
+    const custom: UserPreferences = {
+      toolMode: 'ink',
+      highlightColor: '#6EE7B7',
+      inkColor: '#4CC2FF',
+      inkWidth: 4,
+      eraserMode: 'partial',
+      eraserSize: 24,
+      textStyle: {
+        fontFamily: 'serif',
+        fontSize: 18,
+        color: '#2563EB',
+        bold: true,
+        italic: true,
+        underline: false,
+      },
+      shapeStyle: {
+        kind: 'circle',
+        color: '#16A34A',
+        fillColor: '#16A34A',
+        strokeWidth: 0,
+      },
+      noteColor: '#FBCFE8',
+      autosaveEnabled: false,
+      toolbarPosition: 'bottom',
+      sideMarginsExpanded: true,
+      sidebarOpen: true,
+      sidebarTab: 'info',
+    };
+
+    savePreferences(custom, store);
+    expect(loadPreferences(store)).toEqual(custom);
+  });
+
+  it('migrates legacy toolbarPosition & sideMargins keys and falls back safely on malformed JSON', () => {
+    const store = new MemoryStorage();
+    store.setItem('edgeflow.toolbarPosition', 'bottom');
+    store.setItem('edgeflow.sideMargins', 'true');
+    store.setItem(PREFERENCES_STORAGE_KEY, '{broken json');
+
+    const loaded = loadPreferences(store);
+    expect(loaded.toolbarPosition).toBe('bottom');
+    expect(loaded.sideMarginsExpanded).toBe(true);
+    expect(loaded.toolMode).toBe(getDefaultPreferences().toolMode);
+  });
+
+  it('sanitizes out-of-range or invalid fields without throwing', () => {
+    const store = new MemoryStorage();
+    store.setItem(
+      PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        toolMode: 'unknown-tool',
+        inkColor: 'not-a-color',
+        inkWidth: -99,
+        eraserSize: 9999,
+        shapeStyle: { kind: 'line', strokeWidth: 0 },
+      })
+    );
+    const loaded = loadPreferences(store);
+    const defaults = getDefaultPreferences();
+    expect(loaded.toolMode).toBe(defaults.toolMode);
+    expect(loaded.inkColor).toBe(defaults.inkColor);
+    expect(loaded.inkWidth).toBe(defaults.inkWidth);
+    expect(loaded.eraserSize).toBe(defaults.eraserSize);
+    expect(loaded.shapeStyle.kind).toBe('line');
+    expect(loaded.shapeStyle.strokeWidth).toBe(2.5);
+  });
+});
+
+describe('PDF metadata & outline extraction helpers', () => {
+  it('formats file sizes, PDF dates, and A4 / US Letter dimensions cleanly', () => {
+    expect(formatFileSize(512)).toBe('512 B');
+    expect(formatFileSize(2048)).toBe('2.0 KB');
+    expect(formatFileSize(15 * 1024 * 1024)).toBe('15.00 MB');
+
+    expect(formatPdfInfoDate("D:20261214194500+05'45'")).toBe('2026-12-14 19:45');
+    expect(formatPdfInfoDate('D:20250109')).toBe('2025-01-09');
+    expect(formatPdfInfoDate('')).toBeNull();
+
+    expect(formatPageDimensions({ pageNumber: 1, widthPt: 612, heightPt: 792 })).toContain(
+      'US Letter'
+    );
+    expect(formatPageDimensions({ pageNumber: 1, widthPt: 595.28, heightPt: 841.89 })).toContain(
+      'A4'
+    );
+  });
+
+  it('extracts nested chapter outlines and metadata from a PDFDocumentProxy', async () => {
+    const fakePdfDoc = {
+      numPages: 120,
+      getMetadata: async () => ({
+        info: {
+          Title: 'Operating Systems: Three Easy Pieces',
+          Author: 'Remzi H. Arpaci-Dusseau',
+          PDFFormatVersion: '1.7',
+          CreationDate: 'D:20240815103000Z',
+        },
+      }),
+      getDestination: async (name: string) =>
+        name === 'ch2' ? [{ num: 22, gen: 0 }, { name: 'XYZ' }] : null,
+      getPageIndex: async (ref: { num: number }) => (ref.num === 22 ? 34 : 0),
+      getOutline: async () => [
+        {
+          title: '  Chapter 1:   Introduction ',
+          dest: [0, { name: 'XYZ' }],
+          items: [
+            {
+              title: '1.1 Virtualizing the CPU',
+              dest: [4, { name: 'XYZ' }],
+              items: [],
+            },
+          ],
+        },
+        {
+          title: 'Chapter 2: Persistence',
+          dest: 'ch2',
+          items: [],
+        },
+      ],
+    } as unknown as PDFDocumentProxy;
+
+    const meta = await extractPdfMetadata(
+      fakePdfDoc,
+      {
+        fileName: 'ostep.pdf',
+        filePath: '/home/linus/Books/ostep.pdf',
+        sizeBytes: 12_582_912,
+      },
+      { pageNumber: 1, widthPt: 612, heightPt: 792 }
+    );
+    expect(meta.title).toBe('Operating Systems: Three Easy Pieces');
+    expect(meta.author).toBe('Remzi H. Arpaci-Dusseau');
+    expect(meta.pdfVersion).toBe('1.7');
+    expect(meta.creationDate).toBe('2024-08-15 10:30');
+    expect(meta.pageCount).toBe(120);
+
+    const outline = await extractPdfOutline(fakePdfDoc);
+    expect(outline).toHaveLength(2);
+    expect(outline[0].title).toBe('Chapter 1: Introduction');
+    expect(outline[0].pageNumber).toBe(1);
+    expect(outline[0].children[0].title).toBe('1.1 Virtualizing the CPU');
+    expect(outline[0].children[0].pageNumber).toBe(5);
+    expect(outline[1].title).toBe('Chapter 2: Persistence');
+    expect(outline[1].pageNumber).toBe(35);
+  });
+
+  it('pre-detects whether raw PDF bytes can contain editable annotations without false negatives', async () => {
+    const plainDoc = await PDFDocument.create();
+    plainDoc.addPage([612, 792]);
+    const plainBytes = await plainDoc.save({ useObjectStreams: false });
+    expect(hasPotentialEditableAnnotations(plainBytes)).toBe(false);
+
+    const annotatedBytes = await writeAnnotationsToPdf(
+      plainBytes,
+      [
+        {
+          id: 'note-margin-1',
+          type: 'note',
+          pageIndex: 0,
+          x: -120,
+          y: 650,
+          color: '#FEF08A',
+          text: 'Margin study note',
+          createdByApp: true,
+        },
+      ],
+      new Set()
+    );
+    expect(hasPotentialEditableAnnotations(annotatedBytes)).toBe(true);
+  });
+});

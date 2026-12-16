@@ -1,0 +1,1191 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  Bold,
+  ChevronDown,
+  Circle,
+  Eraser,
+  EyeOff,
+  FolderOpen,
+  Highlighter,
+  ImagePlus,
+  Italic,
+  Maximize2,
+  Minimize2,
+  Minus,
+  MoreHorizontal,
+  MousePointer2,
+  PanelLeft,
+  PenTool,
+  Redo2,
+  Save,
+  SaveAll,
+  Square,
+  StickyNote,
+  Type,
+  Underline,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { clampZoom } from '../core/coords';
+import {
+  ERASER_SIZES,
+  HIGHLIGHT_COLORS,
+  INK_COLORS,
+  INK_WIDTHS,
+  NOTE_COLORS,
+  TEXT_FONT_SIZES,
+  type EraserMode,
+  type SaveStatus,
+  type ShapeStyleConfig,
+  type TextFontFamily,
+  type TextStyleConfig,
+  type ToolbarPosition,
+  type ToolMode,
+} from '../types/annotations';
+
+interface ToolbarProps {
+  hasDocument: boolean;
+  canSaveInPlace: boolean;
+  autosaveEnabled: boolean;
+  saveStatus: SaveStatus;
+  currentPage: number;
+  pageCount: number;
+  zoom: number;
+  isFitWidth: boolean;
+  toolbarPosition: ToolbarPosition;
+  sideMarginsExpanded: boolean;
+  sidebarOpen: boolean;
+  toolMode: ToolMode;
+  highlightColor: string;
+  inkColor: string;
+  inkWidth: number;
+  eraserMode: EraserMode;
+  eraserSize: number;
+  textStyle: TextStyleConfig;
+  shapeStyle: ShapeStyleConfig;
+  noteColor: string;
+  canUndo: boolean;
+  canRedo: boolean;
+  spoilerCount: number;
+  spoilersVisible: boolean;
+  onOpen: () => void;
+  onSaveInPlace: () => void;
+  onSaveAs: () => void;
+  onToggleAutosave: () => void;
+  onToolbarPositionChange: (pos: ToolbarPosition) => void;
+  onToggleSideMargins: () => void;
+  onToggleSidebar: () => void;
+  onJumpToPage: (pageNumber: number) => void;
+  onZoomChange: (nextZoom: number) => void;
+  onFitWidth: () => void;
+  onToolModeChange: (mode: ToolMode) => void;
+  onHighlightColorChange: (hex: string) => void;
+  onInkColorChange: (hex: string) => void;
+  onInkWidthChange: (widthPt: number) => void;
+  onEraserModeChange: (mode: EraserMode) => void;
+  onEraserSizeChange: (radiusPx: number) => void;
+  onTextStyleChange: (patch: Partial<TextStyleConfig>) => void;
+  onShapeStyleChange: (patch: Partial<ShapeStyleConfig>) => void;
+  onNoteColorChange: (hex: string) => void;
+  onInsertImage: () => void;
+  onNewSpoilerCover: (curtain?: boolean) => void;
+  onToggleSpoilersVisible: () => void;
+  onDisableSpoilersClickThrough: () => void;
+  onRemoveAllSpoilers: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+}
+
+const ZOOM_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+
+function formatSaveStatusText(saveStatus: SaveStatus, canSaveInPlace: boolean): string {
+  if (!canSaveInPlace) return 'Read-only (use Save As)';
+  switch (saveStatus) {
+    case 'saving':
+      return 'Saving in-place…';
+    case 'saved':
+      return 'Saved in-place';
+    case 'dirty':
+      return 'Unsaved changes';
+    case 'error':
+      return 'Save failed';
+    default:
+      return 'Ready (in-place)';
+  }
+}
+
+export function Toolbar({
+  hasDocument,
+  canSaveInPlace,
+  autosaveEnabled,
+  saveStatus,
+  currentPage,
+  pageCount,
+  zoom,
+  isFitWidth,
+  toolbarPosition,
+  sideMarginsExpanded,
+  sidebarOpen,
+  toolMode,
+  highlightColor,
+  inkColor,
+  inkWidth,
+  eraserMode,
+  eraserSize,
+  textStyle,
+  shapeStyle,
+  noteColor,
+  canUndo,
+  canRedo,
+  spoilerCount,
+  spoilersVisible,
+  onOpen,
+  onSaveInPlace,
+  onSaveAs,
+  onToggleAutosave,
+  onToolbarPositionChange,
+  onToggleSideMargins,
+  onToggleSidebar,
+  onJumpToPage,
+  onZoomChange,
+  onFitWidth,
+  onToolModeChange,
+  onHighlightColorChange,
+  onInkColorChange,
+  onInkWidthChange,
+  onEraserModeChange,
+  onEraserSizeChange,
+  onTextStyleChange,
+  onShapeStyleChange,
+  onNoteColorChange,
+  onInsertImage,
+  onNewSpoilerCover,
+  onToggleSpoilersVisible,
+  onDisableSpoilersClickThrough,
+  onRemoveAllSpoilers,
+  onUndo,
+  onRedo,
+}: ToolbarProps) {
+  const [pageInput, setPageInput] = useState(String(currentPage));
+  const [openFlyout, setOpenFlyout] = useState<
+    'highlight' | 'ink' | 'text' | 'shape' | 'note' | 'eraser' | 'spoiler' | 'menu' | null
+  >(null);
+
+  const highlightFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const inkFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const textFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const shapeFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const noteFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const eraserFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const spoilerFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const menuFlyoutRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
+  useEffect(() => {
+    if (!openFlyout) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      const refs = [
+        highlightFlyoutRef,
+        inkFlyoutRef,
+        textFlyoutRef,
+        shapeFlyoutRef,
+        noteFlyoutRef,
+        eraserFlyoutRef,
+        spoilerFlyoutRef,
+        menuFlyoutRef,
+      ];
+      if (!refs.some((r) => r.current?.contains(target))) {
+        setOpenFlyout(null);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    return () => window.removeEventListener('mousedown', handleOutside);
+  }, [openFlyout]);
+
+  const handlePageSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(pageInput, 10);
+    if (!Number.isFinite(parsed) || pageCount <= 0) {
+      setPageInput(String(currentPage));
+      return;
+    }
+    const clamped = Math.min(pageCount, Math.max(1, parsed));
+    setPageInput(String(clamped));
+    onJumpToPage(clamped);
+  };
+
+  const zoomPercent = Math.round(zoom * 100);
+
+  return (
+    <header className="toolbar">
+      {/* Left: Sidebar, Open & Save */}
+      <div className="toolbar-group toolbar-files">
+        {hasDocument && (
+          <button
+            type="button"
+            className={`icon-btn ${sidebarOpen ? 'active' : ''}`}
+            onClick={onToggleSidebar}
+            title="Chapters & Document Info Sidebar (Ctrl+B)"
+            aria-label="Toggle chapters and document info sidebar"
+          >
+            <PanelLeft size={16} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onOpen}
+          title="Open PDF in new tab (Ctrl+O)"
+        >
+          <FolderOpen size={16} />
+          <span className="btn-label">Open</span>
+        </button>
+
+        {hasDocument && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onSaveInPlace}
+            disabled={!canSaveInPlace || saveStatus === 'saving'}
+            title={
+              canSaveInPlace
+                ? 'Save atomically in-place to original file (Ctrl+S)'
+                : 'Open via desktop app or Chromium file picker for in-place save'
+            }
+          >
+            <Save size={16} />
+            <span className="btn-label">Save</span>
+          </button>
+        )}
+      </div>
+
+      {/* Center: Page jump & zoom + Enlarge/Restore toggle */}
+      {hasDocument ? (
+        <div className="toolbar-group toolbar-nav">
+          <form className="page-jump" onSubmit={handlePageSubmit}>
+            <input
+              aria-label="Current page"
+              className="page-input"
+              value={pageInput}
+              onChange={(e) => setPageInput(e.target.value)}
+              onBlur={handlePageSubmit}
+            />
+            <span className="page-total">{`/\u00A0${pageCount}`}</span>
+          </form>
+
+          <div className="toolbar-divider" />
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => onZoomChange(clampZoom(zoom / 1.15))}
+            title="Zoom Out (Ctrl+-)"
+          >
+            <ZoomOut size={16} />
+          </button>
+
+          <select
+            aria-label="Zoom level"
+            className="zoom-select"
+            value={
+              ZOOM_PRESETS.includes(Number(zoom.toFixed(2)))
+                ? String(Number(zoom.toFixed(2)))
+                : 'custom'
+            }
+            onChange={(e) => {
+              if (e.target.value === 'fit-width') {
+                onFitWidth();
+              } else if (e.target.value !== 'custom') {
+                onZoomChange(Number.parseFloat(e.target.value));
+              }
+            }}
+          >
+            {!ZOOM_PRESETS.includes(Number(zoom.toFixed(2))) && (
+              <option value="custom">{zoomPercent}%</option>
+            )}
+            {ZOOM_PRESETS.map((preset) => (
+              <option key={preset} value={String(preset)}>
+                {Math.round(preset * 100)}%
+              </option>
+            ))}
+            <option value="fit-width">Fit Width</option>
+          </select>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => onZoomChange(clampZoom(zoom * 1.15))}
+            title="Zoom In (Ctrl+=)"
+          >
+            <ZoomIn size={16} />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn ${isFitWidth ? 'active' : ''}`}
+            onClick={onFitWidth}
+            title={isFitWidth ? 'Restore original zoom size' : 'Enlarge to fit page width'}
+            aria-label={isFitWidth ? 'Restore original zoom' : 'Enlarge to fit width'}
+          >
+            {isFitWidth ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+        </div>
+      ) : (
+        <div className="toolbar-group">
+          <span className="badge">Folio PDF</span>
+        </div>
+      )}
+
+      {/* Right: Tools, Undo/Redo & More Options menu */}
+      <div className="toolbar-group toolbar-tools">
+        {hasDocument && (
+          <>
+            <button
+              type="button"
+              className={`icon-btn ${toolMode === 'select' ? 'active' : ''}`}
+              onClick={() => {
+                setOpenFlyout(null);
+                onToolModeChange('select');
+              }}
+              title="Select Text (V)"
+            >
+              <MousePointer2 size={15} />
+              <span className="btn-label">Select</span>
+            </button>
+
+            <div className="tool-split" ref={highlightFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${toolMode === 'highlight' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  onToolModeChange('highlight');
+                }}
+                title="Text-Snapped Highlight (H)"
+              >
+                <span className="highlight-btn-inner">
+                  <Highlighter size={15} />
+                  <span
+                    className="highlight-color-bar"
+                    style={{ backgroundColor: highlightColor }}
+                  />
+                </span>
+                <span className="btn-label">Highlight</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Choose highlight color"
+                title="Highlight color"
+                onClick={() =>
+                  setOpenFlyout((prev) => (prev === 'highlight' ? null : 'highlight'))
+                }
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'highlight' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-label">Highlight color</div>
+                  <div className="popover-swatches">
+                    {HIGHLIGHT_COLORS.map((swatch) => (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        className={`color-swatch ${
+                          highlightColor.toLowerCase() === swatch.hex.toLowerCase() ? 'active' : ''
+                        }`}
+                        style={{ backgroundColor: swatch.hex }}
+                        title={swatch.name}
+                        aria-label={swatch.name}
+                        onClick={() => {
+                          onHighlightColorChange(swatch.hex);
+                          onToolModeChange('highlight');
+                          setOpenFlyout(null);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="tool-split" ref={inkFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${toolMode === 'ink' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  onToolModeChange('ink');
+                }}
+                title="Draw Wet Ink (D)"
+              >
+                <span className="highlight-btn-inner">
+                  <PenTool size={15} />
+                  <span
+                    className="highlight-color-bar"
+                    style={{ backgroundColor: inkColor }}
+                  />
+                </span>
+                <span className="btn-label">Draw</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Choose ink color and thickness"
+                title="Ink color & thickness"
+                onClick={() => setOpenFlyout((prev) => (prev === 'ink' ? null : 'ink'))}
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'ink' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-section">
+                    <div className="flyout-label">Ink color</div>
+                    <div className="popover-swatches">
+                      {INK_COLORS.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          className={`color-swatch ${
+                            inkColor.toLowerCase() === swatch.hex.toLowerCase() ? 'active' : ''
+                          }`}
+                          style={{ backgroundColor: swatch.hex }}
+                          title={swatch.name}
+                          aria-label={swatch.name}
+                          onClick={() => {
+                            onInkColorChange(swatch.hex);
+                            onToolModeChange('ink');
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flyout-section">
+                    <div className="flyout-label">Thickness ({inkWidth} pt)</div>
+                    <div className="ink-width-row">
+                      {INK_WIDTHS.map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          className={`ink-width-btn ${inkWidth === w ? 'active' : ''}`}
+                          title={`${w} pt`}
+                          aria-label={`Ink width ${w} pt`}
+                          onClick={() => {
+                            onInkWidthChange(w);
+                            onToolModeChange('ink');
+                          }}
+                        >
+                          <span
+                            className="ink-width-dot"
+                            style={{
+                              width: `${Math.max(4, Math.min(14, w * 1.4))}px`,
+                              height: `${Math.max(4, Math.min(14, w * 1.4))}px`,
+                            }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="tool-split" ref={textFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${toolMode === 'text' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  onToolModeChange('text');
+                }}
+                title="Add Text (T)"
+              >
+                <span className="highlight-btn-inner">
+                  <Type size={15} />
+                  <span
+                    className="highlight-color-bar"
+                    style={{ backgroundColor: textStyle.color }}
+                  />
+                </span>
+                <span className="btn-label">Text</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Text font and formatting options"
+                title="Text style"
+                onClick={() => setOpenFlyout((prev) => (prev === 'text' ? null : 'text'))}
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'text' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-section">
+                    <div className="flyout-label">Font &amp; Size</div>
+                    <div className="text-flyout-controls">
+                      <select
+                        aria-label="Default text font"
+                        className="fmt-select"
+                        value={textStyle.fontFamily}
+                        onChange={(e) => {
+                          onTextStyleChange({
+                            fontFamily: e.target.value as TextFontFamily,
+                          });
+                          onToolModeChange('text');
+                        }}
+                      >
+                        <option value="sans">Sans</option>
+                        <option value="serif">Serif</option>
+                        <option value="mono">Mono</option>
+                      </select>
+
+                      <select
+                        aria-label="Default text size"
+                        className="fmt-select"
+                        value={textStyle.fontSize}
+                        onChange={(e) => {
+                          onTextStyleChange({
+                            fontSize: Number.parseFloat(e.target.value),
+                          });
+                          onToolModeChange('text');
+                        }}
+                      >
+                        {TEXT_FONT_SIZES.map((sz) => (
+                          <option key={sz} value={sz}>
+                            {sz}pt
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        className={`fmt-btn ${textStyle.bold ? 'active' : ''}`}
+                        title="Bold"
+                        onClick={() => {
+                          onTextStyleChange({ bold: !textStyle.bold });
+                          onToolModeChange('text');
+                        }}
+                      >
+                        <Bold size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`fmt-btn ${textStyle.italic ? 'active' : ''}`}
+                        title="Italic"
+                        onClick={() => {
+                          onTextStyleChange({ italic: !textStyle.italic });
+                          onToolModeChange('text');
+                        }}
+                      >
+                        <Italic size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`fmt-btn ${textStyle.underline ? 'active' : ''}`}
+                        title="Underline"
+                        onClick={() => {
+                          onTextStyleChange({ underline: !textStyle.underline });
+                          onToolModeChange('text');
+                        }}
+                      >
+                        <Underline size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flyout-section">
+                    <div className="flyout-label">Text color</div>
+                    <div className="popover-swatches">
+                      {INK_COLORS.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          className={`color-swatch ${
+                            textStyle.color.toLowerCase() === swatch.hex.toLowerCase()
+                              ? 'active'
+                              : ''
+                          }`}
+                          style={{ backgroundColor: swatch.hex }}
+                          title={swatch.name}
+                          aria-label={swatch.name}
+                          onClick={() => {
+                            onTextStyleChange({ color: swatch.hex });
+                            onToolModeChange('text');
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="tool-split" ref={shapeFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${toolMode === 'shape' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  onToolModeChange('shape');
+                }}
+                title="Draw Shape (S) — hold Shift for square/circle/45° line"
+              >
+                <span className="highlight-btn-inner">
+                  {shapeStyle.kind === 'rect' ? (
+                    <Square size={15} />
+                  ) : shapeStyle.kind === 'circle' ? (
+                    <Circle size={15} />
+                  ) : (
+                    <Minus size={15} />
+                  )}
+                  <span
+                    className="highlight-color-bar"
+                    style={{ backgroundColor: shapeStyle.color }}
+                  />
+                </span>
+                <span className="btn-label">Shape</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Choose shape kind and style"
+                title="Shape options"
+                onClick={() => setOpenFlyout((prev) => (prev === 'shape' ? null : 'shape'))}
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'shape' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-section">
+                    <div className="flyout-label">Shape</div>
+                    <div className="shape-kind-row">
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${shapeStyle.kind === 'rect' ? 'active' : ''}`}
+                        onClick={() => {
+                          onShapeStyleChange({ kind: 'rect' });
+                          onToolModeChange('shape');
+                        }}
+                      >
+                        Rectangle
+                      </button>
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${shapeStyle.kind === 'circle' ? 'active' : ''}`}
+                        onClick={() => {
+                          onShapeStyleChange({ kind: 'circle' });
+                          onToolModeChange('shape');
+                        }}
+                      >
+                        Circle
+                      </button>
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${shapeStyle.kind === 'line' ? 'active' : ''}`}
+                        onClick={() => {
+                          onShapeStyleChange({ kind: 'line' });
+                          onToolModeChange('shape');
+                        }}
+                      >
+                        Line
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flyout-section">
+                    <div className="flyout-label">Stroke &amp; Fill</div>
+                    <div className="popover-swatches">
+                      {INK_COLORS.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          className={`color-swatch ${
+                            shapeStyle.color.toLowerCase() === swatch.hex.toLowerCase()
+                              ? 'active'
+                              : ''
+                          }`}
+                          style={{ backgroundColor: swatch.hex }}
+                          title={swatch.name}
+                          aria-label={swatch.name}
+                          onClick={() => {
+                            onShapeStyleChange({
+                              color: swatch.hex,
+                              fillColor:
+                                shapeStyle.fillColor !== 'transparent'
+                                  ? swatch.hex
+                                  : 'transparent',
+                            });
+                            onToolModeChange('shape');
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <div className="eraser-mode-row" style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${
+                          shapeStyle.fillColor === 'transparent' ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          onShapeStyleChange({
+                            fillColor: 'transparent',
+                            ...(shapeStyle.strokeWidth === 0 ? { strokeWidth: 2.5 } : {}),
+                          });
+                          onToolModeChange('shape');
+                        }}
+                      >
+                        Outline
+                      </button>
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${
+                          shapeStyle.fillColor !== 'transparent' ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          onShapeStyleChange({ fillColor: shapeStyle.color });
+                          onToolModeChange('shape');
+                        }}
+                      >
+                        Tinted Fill
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flyout-section">
+                    <div className="flyout-label">
+                      Stroke ({shapeStyle.strokeWidth === 0 ? 'none' : `${shapeStyle.strokeWidth} pt`})
+                    </div>
+                    <div className="ink-width-row">
+                      {shapeStyle.kind !== 'line' && (
+                        <button
+                          type="button"
+                          className={`eraser-mode-btn ${shapeStyle.strokeWidth === 0 ? 'active' : ''}`}
+                          title="No border (fill only)"
+                          onClick={() => {
+                            onShapeStyleChange({
+                              strokeWidth: 0,
+                              fillColor:
+                                shapeStyle.fillColor === 'transparent'
+                                  ? shapeStyle.color
+                                  : shapeStyle.fillColor,
+                            });
+                            onToolModeChange('shape');
+                          }}
+                        >
+                          No border
+                        </button>
+                      )}
+                      {INK_WIDTHS.map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          className={`ink-width-btn ${shapeStyle.strokeWidth === w ? 'active' : ''}`}
+                          title={`${w} pt`}
+                          onClick={() => {
+                            onShapeStyleChange({ strokeWidth: w });
+                            onToolModeChange('shape');
+                          }}
+                        >
+                          <span
+                            className="ink-width-dot"
+                            style={{
+                              width: `${Math.max(4, Math.min(14, w * 1.4))}px`,
+                              height: `${Math.max(4, Math.min(14, w * 1.4))}px`,
+                            }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="tool-split" ref={noteFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${toolMode === 'note' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  onToolModeChange('note');
+                }}
+                title="Add Sticky Note (N)"
+              >
+                <span className="highlight-btn-inner">
+                  <StickyNote size={15} />
+                  <span
+                    className="highlight-color-bar"
+                    style={{ backgroundColor: noteColor }}
+                  />
+                </span>
+                <span className="btn-label">Note</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Choose sticky note color"
+                title="Sticky note color"
+                onClick={() => setOpenFlyout((prev) => (prev === 'note' ? null : 'note'))}
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'note' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-label">Sticky note color</div>
+                  <div className="popover-swatches">
+                    {NOTE_COLORS.map((swatch) => (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        className={`color-swatch ${
+                          noteColor.toLowerCase() === swatch.hex.toLowerCase() ? 'active' : ''
+                        }`}
+                        style={{ backgroundColor: swatch.hex }}
+                        title={swatch.name}
+                        aria-label={swatch.name}
+                        onClick={() => {
+                          onNoteColorChange(swatch.hex);
+                          onToolModeChange('note');
+                          setOpenFlyout(null);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => {
+                setOpenFlyout(null);
+                onInsertImage();
+              }}
+              disabled={!hasDocument}
+              title="Insert Image (I) — or paste (Ctrl+V) / drop an image"
+            >
+              <ImagePlus size={15} />
+              <span className="btn-label">Image</span>
+            </button>
+
+            <div className="tool-split" ref={eraserFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${toolMode === 'eraser' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  onToolModeChange('eraser');
+                }}
+                title={
+                  eraserMode === 'stroke'
+                    ? 'Stroke Eraser — deletes whole strokes/highlights (E)'
+                    : 'Partial Eraser — erases part-by-part (E)'
+                }
+              >
+                <Eraser size={15} />
+                <span className="btn-label">
+                  {eraserMode === 'partial' ? 'Part Erase' : 'Erase'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Choose eraser mode and size"
+                title="Eraser mode & size"
+                onClick={() => setOpenFlyout((prev) => (prev === 'eraser' ? null : 'eraser'))}
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'eraser' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-section">
+                    <div className="flyout-label">Eraser mode</div>
+                    <div className="eraser-mode-row">
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${eraserMode === 'stroke' ? 'active' : ''}`}
+                        onClick={() => {
+                          onEraserModeChange('stroke');
+                          onToolModeChange('eraser');
+                        }}
+                      >
+                        Whole Stroke
+                      </button>
+                      <button
+                        type="button"
+                        className={`eraser-mode-btn ${eraserMode === 'partial' ? 'active' : ''}`}
+                        onClick={() => {
+                          onEraserModeChange('partial');
+                          onToolModeChange('eraser');
+                        }}
+                      >
+                        Part-by-Part
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flyout-section">
+                    <div className="flyout-label">Eraser size ({eraserSize} px)</div>
+                    <div className="ink-width-row">
+                      {ERASER_SIZES.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          className={`ink-width-btn ${eraserSize === sz ? 'active' : ''}`}
+                          title={`${sz} px radius`}
+                          aria-label={`Eraser radius ${sz} px`}
+                          onClick={() => {
+                            onEraserSizeChange(sz);
+                            onToolModeChange('eraser');
+                          }}
+                        >
+                          <span
+                            className="eraser-size-ring"
+                            style={{
+                              width: `${Math.max(8, Math.min(20, sz * 0.65))}px`,
+                              height: `${Math.max(8, Math.min(20, sz * 0.65))}px`,
+                            }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="toolbar-divider" />
+
+            <div className="tool-split" ref={spoilerFlyoutRef}>
+              <button
+                type="button"
+                className={`icon-btn ${spoilersVisible ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenFlyout(null);
+                  if (spoilerCount === 0) {
+                    onNewSpoilerCover(false);
+                  } else {
+                    onToggleSpoilersVisible();
+                  }
+                }}
+                title={
+                  spoilerCount === 0
+                    ? 'Add Spoiler Cover to hide answers while studying (Ctrl+Alt+H toggles)'
+                    : 'Show / Hide Spoiler Covers (Ctrl+Alt+H)'
+                }
+              >
+                <EyeOff size={15} />
+                <span className="btn-label">Cover</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn flyout-trigger"
+                aria-label="Spoiler cover options"
+                title="Spoiler cover options"
+                onClick={() => setOpenFlyout((prev) => (prev === 'spoiler' ? null : 'spoiler'))}
+              >
+                <ChevronDown size={13} />
+              </button>
+
+              {openFlyout === 'spoiler' && (
+                <div className="toolbar-flyout">
+                  <div className="flyout-label">Spoiler Cover (Recall Study)</div>
+                  <button
+                    type="button"
+                    className="menu-action-item"
+                    onClick={() => {
+                      onNewSpoilerCover(false);
+                      setOpenFlyout(null);
+                    }}
+                  >
+                    <span>New Cover</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="menu-action-item"
+                    onClick={() => {
+                      onNewSpoilerCover(true);
+                      setOpenFlyout(null);
+                    }}
+                  >
+                    <span>New Curtain Cover</span>
+                  </button>
+                  {spoilerCount > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        className="menu-action-item"
+                        onClick={() => {
+                          onToggleSpoilersVisible();
+                          setOpenFlyout(null);
+                        }}
+                      >
+                        <span>{spoilersVisible ? 'Hide All' : 'Show All'}</span>
+                        <span className="menu-shortcut">Ctrl+Alt+H</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="menu-action-item"
+                        onClick={() => {
+                          onDisableSpoilersClickThrough();
+                          setOpenFlyout(null);
+                        }}
+                      >
+                        <span>Disable Click-Through</span>
+                        <span className="menu-shortcut">Ctrl+Alt+U</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="menu-action-item danger"
+                        onClick={() => {
+                          onRemoveAllSpoilers();
+                          setOpenFlyout(null);
+                        }}
+                      >
+                        <span>Remove All Covers</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="toolbar-divider" />
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onUndo}
+              disabled={!canUndo}
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onRedo}
+              disabled={!canRedo}
+              title="Redo (Ctrl+Y)"
+            >
+              <Redo2 size={15} />
+            </button>
+          </>
+        )}
+
+        {/* More / Settings Menu (Autosave status, Save As, Top vs Bottom Floating Dock) */}
+        <div className="tool-split" ref={menuFlyoutRef}>
+          <button
+            type="button"
+            className="icon-btn menu-trigger-btn"
+            aria-label="More options and save status"
+            title="Save status, Autosave & Toolbar position"
+            onClick={() => setOpenFlyout((prev) => (prev === 'menu' ? null : 'menu'))}
+          >
+            <MoreHorizontal size={16} />
+            {hasDocument && saveStatus !== 'idle' && (
+              <span className={`menu-status-dot ${saveStatus}`} />
+            )}
+          </button>
+
+          {openFlyout === 'menu' && (
+            <div className="toolbar-flyout menu-popover">
+              {hasDocument && (
+                <>
+                  <div className="flyout-section">
+                    <div className="menu-status-line">
+                      <span className={`tab-dot ${saveStatus === 'idle' ? 'saved' : saveStatus}`} />
+                      <span>{formatSaveStatusText(saveStatus, canSaveInPlace)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flyout-section">
+                    <div className="menu-row">
+                      <span>Autosave (1.5s)</span>
+                      <button
+                        type="button"
+                        className={`menu-toggle-pill ${autosaveEnabled && canSaveInPlace ? 'on' : ''}`}
+                        disabled={!canSaveInPlace}
+                        onClick={onToggleAutosave}
+                      >
+                        {canSaveInPlace ? (autosaveEnabled ? 'On' : 'Off') : 'N/A'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="menu-action-item"
+                      disabled={saveStatus === 'saving'}
+                      onClick={() => {
+                        setOpenFlyout(null);
+                        onSaveAs();
+                      }}
+                    >
+                      <SaveAll size={14} />
+                      <span>Save As…</span>
+                      <span className="menu-shortcut">Ctrl+Shift+S</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <div className="flyout-section">
+                <div className="flyout-label">Toolbar layout</div>
+                <div className="eraser-mode-row">
+                  <button
+                    type="button"
+                    className={`eraser-mode-btn ${toolbarPosition === 'top' ? 'active' : ''}`}
+                    onClick={() => onToolbarPositionChange('top')}
+                  >
+                    Top Bar
+                  </button>
+                  <button
+                    type="button"
+                    className={`eraser-mode-btn ${toolbarPosition === 'bottom' ? 'active' : ''}`}
+                    onClick={() => onToolbarPositionChange('bottom')}
+                  >
+                    Bottom Dock
+                  </button>
+                </div>
+
+                <div className="menu-row" style={{ marginTop: 8 }}>
+                  <span>Wide Side Margins</span>
+                  <button
+                    type="button"
+                    className={`menu-toggle-pill ${sideMarginsExpanded ? 'on' : ''}`}
+                    title="Expand left/right gray gutters for margin notes, drawings, and images"
+                    onClick={onToggleSideMargins}
+                  >
+                    {sideMarginsExpanded ? 'On' : 'Auto'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

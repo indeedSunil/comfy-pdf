@@ -1,0 +1,26 @@
+[package]
+name = "folio-pdf"
+version = "0.1.0"
+description = "Fast, portable PDF editor with smooth focal zoom, wet ink, shapes, images, side margins, and atomic in-place autosave."
+edition = "2021"
+
+[lib]
+name = "folio_pdf_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

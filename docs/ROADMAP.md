@@ -1,0 +1,81 @@
+# Roadmap
+
+## M0: Project Setup, Docs & Legal Inspector
+- [x] Initialize Electron + React + TypeScript + Vite + Vitest workspace
+- [x] Create token-saving context docs (`DETAILS.md`, `AGENTS.md`, `docs/`)
+- [x] Document legal clean-room Edge PDF engineering (`docs/EDGE_PDF_SCIENCE.md`)
+- [x] Build `scripts/inspect-pdf-annots.mjs` and `scripts/generate-sample-pdf.mjs`
+
+## M1: Smooth Virtualized Viewport & Compositor Zoom
+- [x] Virtualized page scroller (`IntersectionObserver` ±2 buffer pages)
+- [x] GPU CSS matrix focal-point zoom during `Ctrl+Wheel` / pinch + 140 ms hi-DPI settle
+- [x] Drag-and-drop and CLI file-argument opening
+
+## M2: Text Layer & Text-Snapped Highlighter
+- [x] Sub-pixel aligned `pdfjs-dist` text selection layer
+- [x] Floating Edge-style `SelectionPopover` (`Highlight` swatches + `Copy`)
+- [x] Multi-line rect merging (`mergeLineRects`) -> `QuadPoints` with `mix-blend-mode: multiply`
+
+## M3: Wet Ink & Vector Stroke Eraser
+- [x] `getCoalescedEvents()` high-frequency pointer sampling
+- [x] `perfect-freehand` variable-width stroke ribbons
+- [x] 1-touch vector stroke & highlight eraser (AABB + segment distance)
+
+## M4: Native PDF Round-Trip & Atomic In-Place Autosave
+- [x] Read/write ISO 32000 `/Highlight` + `/Ink` + `/AP` streams via `pdf-lib`
+- [x] Idempotent `ef-` `/NM` deduplication across repeated saves
+- [x] Atomic `temp -> fsync -> rename` in-place save + 1500 ms debounced autosave
+- [x] Full Vitest coverage + typecheck + build verification
+
+## M5: Multi-Tab PDFs, Partial Eraser & Responsive UI
+- [x] Edge-style multi-PDF tab bar (`TabBar.tsx`, `Ctrl+W`, `Ctrl+Tab`, per-tab scroll & autosave isolation)
+- [x] Analytical circle–segment part-by-part vector eraser alongside whole-stroke eraser (`clipStrokeByCircle`)
+- [x] Responsive toolbar & viewport breakpoints (`1180px`, `820px`, `640px`)
+
+## M5.5: Native Text Annotations, Decluttered Bar & Floating Bottom Dock
+- [x] Interactive draggable `/FreeText` boxes with Bold/Italic/Underline, Sans/Serif/Mono fonts, and `/AP` PDF serialization
+- [x] Decluttered toolbar (`⋮` menu for Autosave toggle, Save status, Save As, and Top/Bottom layout switch; removed redundant filename)
+- [x] Fixed Enlarge / Fit-Width button toggle to restore previous zoom
+- [x] Modern floating translucent Bottom Dock option with upward flyouts
+
+## M5.6: Crisp Bottom Dock, Edge Pen Cursor, Shapes & Sticky Notes
+- [x] Pixel-snapped flexbox-centered Bottom Dock (eliminates sub-pixel `translateX` blur)
+- [x] Edge-style dynamic colored pen-nib SVG cursor in Draw (`D`) mode
+- [x] Native Shapes (`/Square`, `/Circle`, `/Line` with Shift aspect/angle lock & outline/fill)
+- [x] Native Sticky Notes (`/Text` draggable pins + expandable color-coded comment cards)
+
+## M6: Tauri v2 Native Shell & Portable Distribution
+- [x] Add `src-tauri/` Rust backend with atomic `temp -> fsync -> rename` in-place save (2 Rust tests pass)
+- [x] Build standalone Linux `AppImage`
+- [ ] Windows `portable` `.exe` (needs a Windows build host)
+
+## M6.5: Interactive Shapes, Images & Private Side-Margin Gutters
+- [x] Double-click shape move/8-handle resize, No-border shape toggle, and `Shift+Pen` straight lines
+- [x] Image annotations (`/Subtype /Stamp` + `/AP`, picker `I`, `Ctrl+V` paste, cursor drag-and-drop, move/resize/erase)
+- [x] Gray side-margin gutter canvas (ink, text, shapes, notes, images) persisted privately in PDF Catalog `/EFMarginData` without changing page dimensions
+
+## M6.6: Large-PDF Performance, Stability, Chapters Sidebar & Persisted Preferences
+- [x] Raw binary Tauri v2 IPC (`tauri::ipc::Response` / `InvokeBody::Raw` on `spawn_blocking`) eliminating base64 JSON stalls
+- [x] Immediate `LoadingOverlay` progress screen + O(1) first-page mount + `AnnotationMode.DISABLE` (zero duplicate startup rewrite)
+- [x] Off-main-thread `pdfSerializer.worker.ts` for non-blocking annotation hydration and 1500 ms autosave
+- [x] WebKitGTK crash & freeze hardening (4096×4096 canvas pixel cap, deterministic offscreen surface & `page.cleanup()` release, O(log N) layout-free scroll binary search)
+- [x] Universal window-wide drag-and-drop (`onDragDropEvent` + `app_handle().emit` + Linux `text/uri-list` `file://` decoding)
+- [x] Collapsible `Chapters` (TOC outline) & `Info` (PDF metadata) left sidebar (`Ctrl+B`) + browser-style `+` button beside last tab
+- [x] Persistent tool, color, stroke, dock, margin, and sidebar preferences (`edgeflow.preferences.v1`)
+
+## M6.7: Wayland/Hyprland Window Chrome, Multi-Tab Worker Isolation, True DOM Virtualization & Text Selection Fix
+- [x] Integrated client-side window title/tab bar (`decorations: false`): click-and-drag move, double-click maximize, right-click/button Window Menu (Minimize, Maximize/Restore, Always on Top, Resize Presets, Center, Close), Minimize/Maximize/Close buttons, and 8-direction edge/corner resize grips
+- [x] Isolated per-tab `PDFWorker` instances (fixing shared-worker termination crash on tab close), `>= 64 MB` idle buffer eviction, `hasPotentialEditableAnnotations` zero-allocation pre-check, `useObjectStreams: false` fast saving, and 4s idle serializer worker heap reclamation
+- [x] True O(log N) windowed DOM page virtualization (~6–8 mounted `PdfPageView` components regardless of page count) + `.endOfContent` text-selection anchor guard fixing whole-PDF runaway text selection
+
+## M6.8: Smooth Annotations & Scrolling, Centered Focal Zoom, Spoiler Cover, Responsive Fix & Folio PDF Release
+- [x] Re-enabled native GPU compositing in `src-tauri/src/main.rs` (eliminates software CPU bottleneck during ink, zoom, and scrolling)
+- [x] Centered-page focal zoom fix (`computeCenteredPageFocalScroll`) preventing leftward page shift when zooming with mouse wheel
+- [x] `WeakMap` per-stroke SVG path cache + rAF live ink/shape coalescing + `React.memo(PdfPageView)` + 140 ms deferred `TextLayer` + `1200px` pre-render overscan
+- [x] Lightweight built-in **Spoiler Cover** overlay (`spoilerCovers.ts`, `SpoilerCoverLayer.tsx`) inspired by `indeedSunil/spoiler-cover` (move, 8-edge resize, Lock, Click-Through, Curtain mode, Color/Opacity, `Ctrl+Alt+H`, `Ctrl+Alt+U`, `Esc`)
+- [x] Responsive toolbar wrapping fix across narrow/half-screen windows (`821px–1120px`), renamed app to **Folio PDF**, captured real screenshots (`docs/screenshots/`), wrote release `README.md`, and initialized Git repository
+
+## M7: Browser MV3 Extension & Future Enhancements (Postponed)
+- [ ] Add `extension/` Manifest V3 bundle reusing `src/` + File System Access API
+- [ ] Add Ctrl+F text search highlight and sidebar page thumbnails
+- [ ] Optional swap of rendering backend to `@embedpdf/pdfium` (Wasm) for 1:1 C++ PDFium parity
