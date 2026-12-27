@@ -24,7 +24,7 @@ Read this file first in any new session. It is the single source of truth for fi
 - `extension/` — MV3 `manifest.chromium.json`, `manifest.firefox.json`, and shared `background.js` (toolbar launch + *"Open in Folio PDF"* context menu).
 - `docs/EDGE_PDF_SCIENCE.md` — Legal clean-room analysis of Chromium/Edge PDF viewer mechanics & physics.
 - `docs/HOSTING_AND_PUBLISHING.md` — What to push to GitHub, web hosting, cross-platform CI releases, and Chrome/Edge/Firefox store submission guide.
-- `docs/screenshots/` — Real app screenshots (`workspace.png`, `sidebar-and-cover.png`, `responsive-toolbar.png`) embedded in `README.md`.
+- `docs/screenshots/` — Aesthetic macOS-framed app screenshots (`hero-dark.png`, `study-mode.png`) embedded in `README.md`.
 - `docs/ARCHITECTURE.md` — Module boundaries, Tauri IPC contract, web storage, coordinate spaces, and undo/autosave flow.
 - `docs/ROADMAP.md` — Phased milestones (M0–M7) with completion status.
 - `scripts/build-extensions.mjs` — Packages `dist/` into `dist-ext-chromium/`, `dist-ext-firefox/`, and `release/folio-pdf-{chromium,firefox}-ext.zip` (strips meta CSP so MV3 manifest CSP applies).

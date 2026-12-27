@@ -65,7 +65,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'Folio PDF v__VERSION__'
           releaseBody: 'Downloads for Windows (.exe/.msi), macOS (.dmg for Apple Silicon & Intel), Linux (AppImage/.deb/.rpm), Web bundle, and Chromium/Firefox MV3 browser extensions.'
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 
@@ -93,7 +93,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          draft: false
           files: |
             release/folio-pdf-web.zip
             release/folio-pdf-chromium-ext.zip

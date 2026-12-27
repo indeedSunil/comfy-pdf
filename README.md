@@ -1,49 +1,82 @@
+<div align="center">
+
 # Folio PDF
 
-Open-source PDF reader and annotator built with **Tauri v2**, **Rust**, **React**, and **TypeScript**. Runs natively on **Linux, Windows, and macOS**, as a **zero-backend Web app**, and as a **Chromium / Firefox MV3 browser extension**.
+Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**, the **Web**, and **Chromium / Firefox**.
 
-Desktop edits save atomically back into the original PDF file (`temp -> fsync -> rename`) without spawning duplicate copies. In the browser and extensions, Folio PDF optionally asks permission to autosave annotated PDFs locally using persistent browser storage (`IndexedDB` + `StorageManager.persist()`).
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/indeedSunil/folio-pdf?color=0ea5e9)](https://github.com/indeedSunil/folio-pdf/releases/latest)
+[![Live Web App](https://img.shields.io/badge/web-GitHub%20Pages-22c55e)](https://indeedsunil.github.io/folio-pdf/)
+[![Desktop: Tauri v2](https://img.shields.io/badge/desktop-Tauri%20v2-24C8DB.svg)](https://tauri.app/)
+[![Extensions: MV3](https://img.shields.io/badge/extensions-Chrome%20%7C%20Firefox%20MV3-8b5cf6.svg)](https://github.com/indeedSunil/folio-pdf/releases/latest)
 
-![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)
-![Tauri v2](https://img.shields.io/badge/desktop-Tauri%20v2-24C8DB.svg)
-![Web + MV3 Extensions](https://img.shields.io/badge/web%20%26%20ext-Chromium%20%7C%20Firefox%20MV3-4c1.svg)
+<br />
 
-![Folio PDF Workspace](docs/screenshots/workspace.png)
+<img src="docs/screenshots/hero-dark.png" alt="Folio PDF workspace in a macOS frame" width="900" />
+
+</div>
+
+---
 
 ## Features
 
-- **In-place atomic saving & autosave**: Writes standard ISO 32000 `/Annots` (`/Highlight`, `/Ink`, `/FreeText`, `/Square`, `/Circle`, `/Line`, `/Text`, `/Stamp`) and appearance streams (`/AP`) directly back into the opened PDF after a 1.5s pause when not actively drawing.
-- **Opt-in persistent web storage**: In the web app and browser extensions, PDFs stay local on your device. On your first edit (or via the `⋮` menu), Folio PDF asks whether to enable local `IndexedDB` autosave and requests browser persistent storage permission so saved PDFs survive refreshes without eviction.
-- **Large-PDF reading performance**: O(log N) windowed DOM virtualization, deferred text-layer creation while scrolling, off-thread `pdf-lib` Web Worker serialization, raw binary Tauri IPC, and minimum 2× supersampled page rendering for crisp text below 150% zoom.
-- **Zero-snap centered zooming**: Smooth rAF GPU-composited zooming that stays horizontally centered with no rightward drift or 1-frame snap.
-- **Annotations & borderless side margins**: Text-snapped highlights, coalesced wet-ink splines (`Shift` for straight lines), whole-stroke or part-by-part vector eraser, movable/resizable shapes and images (`Ctrl+V` paste or drag-and-drop), formatted text boxes, sticky notes, and expandable side-margin gutters (stored privately in `/EFMarginData` without mutating PDF page dimensions) with automatic dark/light text contrast.
-- **Dark & Light modes**: One-click Sun/Moon toggle in the toolbar and `⋮` menu.
-- **Multi-tab workspace & sidebar**: Browser-style tab strip with unsaved indicators and `Ctrl+W` close confirmations, searchable collapsed-by-default **Chapters** (TOC) tree, **Info** (metadata) inspector, and universal drag-and-drop.
-- **Built-in Spoiler Cover**: Lightweight floating rectangles and full-width curtains for active-recall studying — move/resize, lock, toggle click-through, adjust opacity/color, and hide/recover globally (`Ctrl+Alt+H`, `Ctrl+Alt+U`) without modifying the PDF.
+### Reading & Performance
+- **Multi-tab workspace** — Open multiple PDFs side by side with browser-style tabs, unsaved-change indicators, universal drag-and-drop onto any part of the window, `Ctrl + Tab` switching, and `Ctrl + W` close confirmation.
+- **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
+- **Per-PDF remembered settings** — Each PDF independently remembers its own zoom level, last page, scroll position, side-margin state, sidebar state/tab, and tool colors/styles without leaking across unrelated documents.
+- **Smooth centered zooming** — GPU-composited `Ctrl + Wheel` / pinch zoom anchored at the horizontal center (no rightward drift or 1-frame snap), preset zoom dropdown, and a toggling Fit-Width button.
+- **Large-PDF speed & crisp text** — O(log N) windowed DOM page virtualization, isolated per-tab PDF.js workers, deferred text-layer creation while scrolling, off-thread `pdf-lib` Web Worker serialization, raw binary Tauri IPC, 2× minimum supersampled rasterization (crisp even below 150% zoom), and vector glyph fallback on WebKit2GTK to eliminate missing-glyph boxes.
+- **Dark & Light modes** — One-click Sun/Moon toggle in the toolbar and `⋮` menu, synced across menus, sidebar, dialogs, and scrollbars.
+- **Flexible toolbar layout** — Switch between the classic **Top Bar** and a pixel-snapped floating **Bottom Dock** from the `⋮` menu. Responsive wrapping keeps controls usable on narrow and half-screen windows.
 
-| Chapters, Metadata & Spoiler Cover | Half-Screen Responsive Layout |
-| :---: | :---: |
-| ![Document Info sidebar and Spoiler Cover](docs/screenshots/sidebar-and-cover.png) | ![Responsive wrapped toolbar at 900px width](docs/screenshots/responsive-toolbar.png) |
+### Annotations & Borderless Side Margins
+- **Text-snapped highlighter (`H`)** — Merges selection rects cleanly into ISO 32000 `QuadPoints` with `multiply` blending and a floating selection popover (`Highlight`, `Recolor`, `Copy`, `Delete`).
+- **Wet-ink pen (`D`)** — Coalesced high-frequency pointer sampling with `perfect-freehand` variable-width ribbons, custom pen-nib cursor, colors, widths, and **`Shift` + Draw** for perfectly straight lines.
+- **Dual vector eraser (`E`)** — Switch between **Whole-stroke** erasure and **Part-by-part** analytical circle-clipping erasure with adjustable radius.
+- **Formatted text boxes (`T`)** — Draggable `/FreeText` annotations supporting **Bold**, **Italic**, **Underline**, **Sans / Serif / Mono** fonts, multiple sizes, and colors.
+- **Shapes (`S`)** — Native `/Square`, `/Circle`, and `/Line` with outline, fill, and borderless toggles, `Shift` aspect/45° angle lock, plus double-click move and 8-handle resize.
+- **Sticky notes (`N`)** — Draggable `/Text` pins with expandable color-coded comment cards.
+- **Images (`I`)** — Insert PNG/JPEG/WebP/GIF/BMP via file picker, drag-and-drop at cursor, or `Ctrl + V` clipboard paste (`/Stamp` + `/AP`, movable and aspect-locked corner resize).
+- **Borderless side-margin gutters** — Expand the outer left and right margins to draw, write, pin notes, or drop images *outside* the PDF page without altering PDF page dimensions (persisted privately inside `/EFMarginData`). Margin text has no clunky background box and automatically adapts black/white contrast for Dark and Light mode.
+- **Single-placement flow & history** — Placing a sticky note or shape automatically returns to Select/Scroll mode; full **Undo / Redo** (`Ctrl + Z` / `Ctrl + Y`).
 
-## Downloads
+### Active-Recall Study Tools
+- **Spoiler Cover overlays** — Floating study boxes and full-width reading curtains to hide answers during active recall. Move, 8-edge resize, lock, toggle click-through, pick custom colors and opacity, duplicate, and hide/restore globally (`Ctrl + Alt + H` / `Ctrl + Alt + U`) without modifying the PDF.
 
-Prebuilt artifacts for all platforms are published on the [GitHub Releases](https://github.com/indeedSunil/folio-pdf/releases) page:
+### Saving, Privacy & Offline First
+- **Atomic in-place saving (Desktop)** — Overwrites the original PDF safely (`temp -> fsync -> rename`) with 1.5s debounced autosave (deferred while actively drawing), external modification conflict detection, and unsaved-change exit prompts. Zero `document (1).pdf` duplicates.
+- **Idempotent PDF standard output** — Writes real ISO 32000 `/Annots` + `/AP` appearance streams using `ef-` deduplication so repeated saves never duplicate annotations or break existing links and forms.
+- **Opt-in persistent browser storage (Web & Extensions)** — Asks permission on your first edit before saving annotated PDFs locally via `IndexedDB` + `navigator.storage.persist()`, with a built-in saved-PDF manager and clear button. Also supports Chromium File System Access in-place saving and `?src=` PDF URL opening from the extension context menu.
+- **100% local, zero telemetry** — Your PDFs never leave your device.
 
-- **Linux:** `.AppImage`, `.deb`, `.rpm`
-  ```bash
-  chmod +x Folio*.AppImage
-  ./Folio*.AppImage
-  # Optional desktop integration with AppImageLauncher:
-  ail-cli integrate ./Folio*.AppImage
-  ```
-- **Windows:** NSIS installer (`.exe`) and `.msi`
-- **macOS:** `.dmg` for Apple Silicon (`aarch64`) and Intel (`x86_64`)
-- **Web App:** Host `dist/` on GitHub Pages, Cloudflare Pages, Vercel, or Netlify (zero backend required)
-- **Browser Extensions:** `folio-pdf-chromium-ext.zip` (Chrome / Brave / Edge) and `folio-pdf-firefox-ext.zip` (Firefox MV3)
+<div align="center">
+  <img src="docs/screenshots/study-mode.png" alt="Document Info sidebar and Spoiler Cover study overlay in a macOS frame" width="840" />
+</div>
 
-See [docs/HOSTING_AND_PUBLISHING.md](docs/HOSTING_AND_PUBLISHING.md) for complete instructions on hosting the web app, publishing releases via GitHub Actions, and submitting to the Chrome, Edge, and Firefox stores.
+---
 
-## Shortcuts
+## Try Online & Downloads
+
+| Platform | Download / Link |
+| :--- | :--- |
+| **Web App (instant, no install)** | [indeedsunil.github.io/folio-pdf](https://indeedsunil.github.io/folio-pdf/) |
+| **Linux** | [AppImage / `.deb` / `.rpm`](https://github.com/indeedSunil/folio-pdf/releases/latest) |
+| **Windows** | [`.exe` Installer / `.msi`](https://github.com/indeedSunil/folio-pdf/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | [`.dmg` (`aarch64` / `x64`)](https://github.com/indeedSunil/folio-pdf/releases/latest) |
+| **Chromium Extension (MV3)** | [`folio-pdf-chromium-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Chrome, Brave, Edge) |
+| **Firefox Extension (MV3)** | [`folio-pdf-firefox-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Firefox 140+) |
+
+### Quick Linux AppImage Run
+```bash
+chmod +x Folio*.AppImage
+./Folio*.AppImage
+# Optional desktop integration with AppImageLauncher:
+ail-cli integrate ./Folio*.AppImage
+```
+
+---
+
+## Keyboard Shortcuts
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -59,18 +92,15 @@ See [docs/HOSTING_AND_PUBLISHING.md](docs/HOSTING_AND_PUBLISHING.md) for complet
 | `Ctrl + Alt + H` | Show or hide all Spoiler Covers |
 | `Ctrl + Alt + U` | Disable click-through on all Spoiler Covers |
 
+---
+
 ## Build from Source
 
-### 1. Prerequisites
+Requires **Node.js 22+** and **Rust** (`rustup`, or inside `./.toolchain/`). On Linux, Tauri v2 also needs WebKit2GTK 4.1, GTK 3, `librsvg`, and `openssl`:
 
-- **Node.js 22+** and **npm**
-- **Rust toolchain** (`cargo` and `rustc` via `rustup`, or inside `./.toolchain/`)
-- **Linux WebKit2GTK & GTK 3 libraries** (for Tauri desktop builds):
-  - **Arch / CachyOS:** `sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg`
-  - **Debian / Ubuntu:** `sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf pkg-config`
-  - **Fedora:** `sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel`
-
-### 2. Install & Build
+- **Arch / CachyOS:** `sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg`
+- **Debian / Ubuntu:** `sudo apt install -y libwebkit2gtk-4.1-dev libxdo-dev build-essential curl wget file libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf pkg-config`
+- **Fedora:** `sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel`
 
 ```bash
 git clone https://github.com/indeedSunil/folio-pdf.git
@@ -78,26 +108,15 @@ cd folio-pdf
 npm install
 npm run gen-sample
 
-# Web app (output: dist/)
-npm run build:web
+npm run build:web            # Static web app -> dist/
+npm run build:extensions     # MV3 extensions -> dist-ext-*/ & release/*.zip
+npm run tauri:dev            # Desktop dev window
+npm run tauri:build:appimage # Linux AppImage
 
-# Chromium & Firefox MV3 extensions (output: dist-ext-*/ and release/*.zip)
-npm run build:extensions
-
-# Desktop dev window (Tauri + Vite)
-npm run tauri:dev
-
-# Desktop release build (Linux AppImage locally; cross-platform via GitHub Actions)
-npm run tauri:build:appimage
+npm run typecheck && npm test && npm run tauri:test
 ```
 
-### 3. Tests & Typecheck
-
-```bash
-npm run typecheck
-npm test
-npm run tauri:test
-```
+---
 
 ## Documentation & License
 
