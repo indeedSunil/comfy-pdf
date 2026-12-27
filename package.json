@@ -17,6 +17,7 @@
     "build:ext:firefox": "node scripts/build-extensions.mjs firefox",
     "build:extensions": "node scripts/build-extensions.mjs all",
     "build": "npm run build:web",
+    "tauri": "tauri",
     "tauri:test": "node scripts/run-tauri.mjs test",
     "tauri:dev": "node scripts/run-tauri.mjs dev",
     "tauri:build": "node scripts/run-tauri.mjs build",
