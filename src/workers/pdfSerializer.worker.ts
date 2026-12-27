@@ -1,8 +1,11 @@
 /// <reference lib="webworker" />
+import { repairDisplayFonts } from '../core/pdfFontNames';
+import { hasPotentialEditableAnnotations } from '../core/annotationData';
 import { readAnnotationsFromPdf, writeAnnotationsToPdf } from '../core/pdfSerializer';
 import type { Annotation } from '../types/annotations';
 
 export type SerializerWorkerRequest =
+  | { id: number; kind: 'fonts'; pdfBuffer: ArrayBuffer }
   | {
       id: number;
       kind: 'read';
@@ -26,7 +29,7 @@ export type SerializerWorkerResponse =
   | {
       id: number;
       ok: true;
-      kind: 'write';
+      kind: 'write' | 'fonts';
       pdfBuffer: ArrayBuffer;
     }
   | {
@@ -41,7 +44,9 @@ ctx.onmessage = async (event: MessageEvent<SerializerWorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.kind === 'read') {
-      const annotations = await readAnnotationsFromPdf(new Uint8Array(msg.pdfBuffer));
+      const bytes = new Uint8Array(msg.pdfBuffer);
+      const annotations = hasPotentialEditableAnnotations(bytes)
+        ? await readAnnotationsFromPdf(bytes) : [];
       const res: SerializerWorkerResponse = {
         id: msg.id,
         ok: true,
@@ -52,20 +57,19 @@ ctx.onmessage = async (event: MessageEvent<SerializerWorkerRequest>) => {
       return;
     }
 
-    const saved = await writeAnnotationsToPdf(
-      new Uint8Array(msg.pdfBuffer),
-      msg.annotations,
-      new Set(msg.deletedKeys)
-    );
-    // Slice to guarantee an unshared ArrayBuffer for zero-copy Transferable return
-    const transferable = saved.slice();
+    const bytes = new Uint8Array(msg.pdfBuffer);
+    const saved = msg.kind === 'fonts'
+      ? await repairDisplayFonts(bytes)
+      : await writeAnnotationsToPdf(bytes, msg.annotations, new Set(msg.deletedKeys));
+    const buffer = saved.buffer instanceof ArrayBuffer && saved.byteLength === saved.buffer.byteLength
+      ? saved.buffer : saved.slice().buffer;
     const res: SerializerWorkerResponse = {
       id: msg.id,
       ok: true,
-      kind: 'write',
-      pdfBuffer: transferable.buffer,
+      kind: msg.kind,
+      pdfBuffer: buffer,
     };
-    ctx.postMessage(res, [transferable.buffer]);
+    ctx.postMessage(res, [buffer]);
   } catch (err) {
     const res: SerializerWorkerResponse = {
       id: msg.id,

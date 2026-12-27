@@ -31,7 +31,6 @@ import {
 } from './core/pdfLoader';
 import { extractPdfMetadata, extractPdfOutline } from './core/pdfMetadata';
 import {
-  hasPotentialEditableAnnotations,
   readAnnotationsOffThread,
   writeAnnotationsOffThread,
 } from './core/pdfSerializerClient';
@@ -80,7 +79,7 @@ const AUTOSAVE_DEBOUNCE_MS = 1500;
 const SETTINGS_SAVE_DEBOUNCE_MS = 350;
 const MAX_UNDO_HISTORY = 100;
 const DEFAULT_DOC_SETTINGS: DocumentSettings = getDefaultDocumentSettings();
-// Desktop files >= 64 MB stream from disk on save instead of pinning duplicate buffers in JS heap
+// Reuse the original PDF.js worker data for large desktop files instead of pinning two copies.
 const LARGE_DISK_STREAM_THRESHOLD_BYTES = 64 * 1024 * 1024;
 
 function canStreamHandleFromDisk(filePath: string | null, sizeBytes: number): boolean {
@@ -102,9 +101,8 @@ function inferImageMimeFromPath(filePath: string): string | null {
 }
 
 interface TabRuntime {
-  saveInFlight: boolean;
+  hydration: Promise<Error | null>;
   inFlightPromise: Promise<boolean> | null;
-  resaveRequested: boolean;
   autosaveTimer: number | null;
   settingsSaveTimer: number | null;
   pendingAutosaveAfterDraw: boolean;
@@ -186,7 +184,8 @@ export default function App() {
   const tabRuntimeRef = useRef<Map<string, TabRuntime>>(new Map());
   const activeTabIdRef = useRef<string | null>(null);
   const autosaveEnabledRef = useRef(autosaveEnabled);
-  autosaveEnabledRef.current = autosaveEnabled;
+  // Leave the discard choice meaningful even if the dialog stays open past the debounce.
+  autosaveEnabledRef.current = autosaveEnabled && !exitPrompt;
 
   const viewportWidthRef = useRef(960);
   const isDrawingRef = useRef(false);
@@ -199,9 +198,8 @@ export default function App() {
     let rt = tabRuntimeRef.current.get(tabId);
     if (!rt) {
       rt = {
-        saveInFlight: false,
+        hydration: Promise.resolve(null),
         inFlightPromise: null,
-        resaveRequested: false,
         autosaveTimer: null,
         settingsSaveTimer: null,
         pendingAutosaveAfterDraw: false,
@@ -211,6 +209,7 @@ export default function App() {
     return rt;
   };
 
+  const lastHostDirty = useRef<boolean | null>(null);
   const syncDirtyFlagToHost = useCallback(() => {
     let anyDirty = false;
     for (const tab of tabsRef.current.values()) {
@@ -219,7 +218,10 @@ export default function App() {
         break;
       }
     }
-    setHostDirtyFlag(anyDirty);
+    if (lastHostDirty.current !== anyDirty) {
+      lastHostDirty.current = anyDirty;
+      setHostDirtyFlag(anyDirty);
+    }
   }, []);
 
   const commitTabState = useCallback(
@@ -296,113 +298,91 @@ export default function App() {
     [commitTabState, persistTabSettingsNow]
   );
 
-  const performSaveTabInPlace = useCallback(
-    async (tabId: string, force = false): Promise<boolean> => {
-      const currentTab = tabsRef.current.get(tabId);
-      if (!currentTab || !currentTab.docHandle.canSaveInPlace) return false;
-
-      const rt = getOrCreateRuntime(tabId);
-      if (rt.saveInFlight && rt.inFlightPromise) {
-        rt.resaveRequested = true;
-        return rt.inFlightPromise;
+  // A tab has a single writer, shared by Save, Save As, autosave and close.
+  const saveTab = useCallback(
+    async (tabId: string, mode: 'auto' | 'save' | 'as' | 'force'): Promise<boolean> => {
+      const rt = tabRuntimeRef.current.get(tabId);
+      if (!rt) return false;
+      while (rt.inFlightPromise) {
+        const ok = await rt.inFlightPromise;
+        if (!ok && mode !== 'as' && mode !== 'force' &&
+            tabsRef.current.get(tabId)?.saveStatus !== 'dirty') return false;
+        if (mode !== 'as' && tabsRef.current.get(tabId)?.saveStatus === 'saved') return true;
       }
 
-      clearTabAutosaveTimer(tabId);
-      rt.saveInFlight = true;
-
-      const runSave = (async (): Promise<boolean> => {
-        commitTabState(tabId, (prev) => ({
-          ...prev,
-          saveStatus: 'saving',
-          errorMessage: null,
-          conflictError: false,
-        }));
-
-        const versionAtStart = currentTab.editVersion;
-        const snapshotDoc = currentTab.docHandle;
-        const snapshotAnnotations = currentTab.annotations;
-        const snapshotDeleted = currentTab.deletedKeys;
-
-        try {
-          const loadedFromDisk =
-            snapshotDoc.bytes.byteLength === 0 && Boolean(snapshotDoc.filePath);
-          const sourceBytes =
-            loadedFromDisk && snapshotDoc.filePath
-              ? await readBinaryFileByPath(snapshotDoc.filePath)
-              : snapshotDoc.bytes;
-
-          const nextBytes = await writeAnnotationsOffThread(
-            sourceBytes,
-            snapshotAnnotations,
-            new Set(snapshotDeleted),
-            loadedFromDisk
-          );
-          const res = await savePdfInPlace(snapshotDoc, nextBytes, force);
-          const nextSize = nextBytes.byteLength;
-          const resolvedPath = res.filePath || snapshotDoc.filePath;
-          const evictIdle = canStreamHandleFromDisk(resolvedPath, nextSize);
-
-          const flushedSet = new Set(snapshotDeleted);
-          let needsFollowUp = false;
-
-          commitTabState(tabId, (prev) => {
-            const updatedHandle: ActivePdfDocumentHandle = {
-              ...prev.docHandle,
-              bytes: evictIdle ? new Uint8Array(0) : nextBytes,
-              sizeBytes: nextSize,
-              mtimeMs: res.mtimeMs,
-              filePath: resolvedPath,
-            };
-            const remainingDeleted =
-              flushedSet.size > 0
-                ? prev.deletedKeys.filter((k) => !flushedSet.has(k))
-                : prev.deletedKeys;
-            const noNewerEdits = prev.editVersion === versionAtStart;
-            if (!noNewerEdits) {
-              needsFollowUp = true;
-            }
-            return {
-              ...prev,
-              docHandle: updatedHandle,
-              metadata: prev.metadata
-                ? { ...prev.metadata, fileSizeBytes: nextSize }
-                : prev.metadata,
-              deletedKeys: remainingDeleted,
-              saveStatus: noNewerEdits ? 'saved' : 'dirty',
-            };
-          });
-
-          if (needsFollowUp) {
-            rt.resaveRequested = true;
+      const run = async () => {
+        const hydrationError = await rt.hydration;
+        const tab = tabsRef.current.get(tabId);
+        if (!tab) return false;
+        if (mode === 'auto') {
+          if (!autosaveEnabledRef.current || tab.saveStatus !== 'dirty') return false;
+          if (isDrawingRef.current) {
+            rt.pendingAutosaveAfterDraw = true;
+            return false;
           }
+        }
+        const doc = tab.docHandle;
+        const saveAs = mode === 'as' || !doc.canSaveInPlace;
+        if (saveAs && mode === 'auto') return false;
+        clearTabAutosaveTimer(tabId);
+        rt.pendingAutosaveAfterDraw = false;
+        commitTabState(tabId, (prev) => ({
+          ...prev, saveStatus: 'saving', errorMessage: null, conflictError: false,
+        }));
+        try {
+          if (hydrationError) throw hydrationError;
+          // Always start from the opened revision. Undo can then restore deleted
+          // third-party objects, and synthetic annotation indices remain stable.
+          const evicted = doc.bytes.byteLength === 0;
+          const source = evicted ? await tab.pdfDoc.getData() : doc.bytes;
+          const bytes = await writeAnnotationsOffThread(
+            source, tab.annotations, new Set(tab.deletedKeys), evicted
+          );
+          if (!tabsRef.current.has(tabId)) return false;
+          if (mode === 'auto' && (!autosaveEnabledRef.current || isDrawingRef.current)) {
+            rt.pendingAutosaveAfterDraw = autosaveEnabledRef.current;
+            commitTabState(tabId, (prev) => ({ ...prev, saveStatus: 'dirty' }));
+            return false;
+          }
+
+          const result = saveAs
+            ? await savePdfAs(doc.filePath ?? doc.fileName, bytes)
+            : await savePdfInPlace(doc, bytes, mode === 'force').then(({ mtimeMs }) => ({
+                fileName: doc.fileName, filePath: doc.filePath, fsHandle: doc.fsHandle,
+                canSaveInPlace: true, mtimeMs,
+              }));
+          if (!result) {
+            commitTabState(tabId, (prev) => prev.editVersion !== tab.editVersion ? prev : {
+              ...prev, saveStatus: tab.saveStatus, conflictError: tab.conflictError,
+              errorMessage: tab.errorMessage,
+            });
+            return false;
+          }
+          commitTabState(tabId, (prev) => ({
+            ...prev,
+            docHandle: { ...doc, ...result, sizeBytes: bytes.byteLength },
+            metadata: prev.metadata ? {
+              ...prev.metadata, fileName: result.fileName, filePath: result.filePath,
+              fileSizeBytes: bytes.byteLength,
+            } : null,
+            saveStatus: prev.editVersion === tab.editVersion ? 'saved' : 'dirty',
+          }));
+          if (saveAs) persistTabSettingsNow(tabId);
           return true;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           commitTabState(tabId, (prev) => ({
-            ...prev,
-            saveStatus: 'error',
+            ...prev, saveStatus: 'error',
             conflictError: msg.includes('modified on disk') || msg.includes('ECONFLICT'),
             errorMessage: msg,
           }));
           return false;
-        } finally {
-          rt.saveInFlight = false;
-          rt.inFlightPromise = null;
-          if (rt.resaveRequested) {
-            rt.resaveRequested = false;
-            if (!isDrawingRef.current || activeTabIdRef.current !== tabId) {
-              void performSaveTabInPlace(tabId, false);
-            } else {
-              rt.pendingAutosaveAfterDraw = true;
-            }
-          }
         }
-      })();
-
-      rt.inFlightPromise = runSave;
-      return runSave;
+      };
+      rt.inFlightPromise = run().finally(() => { rt.inFlightPromise = null; });
+      return rt.inFlightPromise;
     },
-    [clearTabAutosaveTimer, commitTabState]
+    [clearTabAutosaveTimer, commitTabState, persistTabSettingsNow]
   );
 
   const scheduleTabAutosave = useCallback(
@@ -414,15 +394,21 @@ export default function App() {
       clearTabAutosaveTimer(tabId);
       rt.autosaveTimer = window.setTimeout(() => {
         rt.autosaveTimer = null;
-        if (isDrawingRef.current && activeTabIdRef.current === tabId) {
-          rt.pendingAutosaveAfterDraw = true;
-          return;
-        }
-        void performSaveTabInPlace(tabId, false);
+        void saveTab(tabId, 'auto');
       }, AUTOSAVE_DEBOUNCE_MS);
     },
-    [clearTabAutosaveTimer, performSaveTabInPlace]
+    [clearTabAutosaveTimer, saveTab]
   );
+
+  useEffect(() => {
+    for (const [id, rt] of tabRuntimeRef.current) {
+      rt.pendingAutosaveAfterDraw = false;
+      clearTabAutosaveTimer(id);
+      if (autosaveEnabled && !exitPrompt && tabsRef.current.get(id)?.saveStatus === 'dirty') {
+        scheduleTabAutosave(id);
+      }
+    }
+  }, [autosaveEnabled, exitPrompt, clearTabAutosaveTimer, scheduleTabAutosave]);
 
   // Host close-window confirmation guard across all open tabs (Electron & Tauri)
   useEffect(() => {
@@ -533,6 +519,7 @@ export default function App() {
         });
         sizes = await getInitialPageSizes(nextPdfDoc);
       } catch (err) {
+        if (nextPdfDoc) void destroyPdfDocument(nextPdfDoc);
         setLoadingState(null);
         throw err;
       }
@@ -603,32 +590,31 @@ export default function App() {
       setLoadingState(null);
       syncDirtyFlagToHost();
 
-      // 1. Hydrate existing PDF /Annots & /EFMarginData off-thread ONLY if annotation tokens exist,
-      // delayed slightly so Page 1 rasterizes with zero CPU/memory contention.
-      if (hasPotentialEditableAnnotations(rawBytes)) {
-        window.setTimeout(() => {
-          if (!tabsRef.current.has(tabId)) return;
-          void readAnnotationsOffThread(rawBytes, evictIdleBuffer)
-            .then((hydrated) => {
-              if (!tabsRef.current.has(tabId) || hydrated.length === 0) return;
-              commitTabState(tabId, (prev) => {
-                const existingIds = new Set(prev.annotations.map((a) => a.id));
-                const deletedSet = new Set(prev.deletedKeys);
-                const toPrepend = hydrated.filter(
-                  (a) => !existingIds.has(a.id) && (!a.sourceKey || !deletedSet.has(a.sourceKey))
-                );
-                if (toPrepend.length === 0) return prev;
-                return {
-                  ...prev,
-                  annotations: [...toPrepend, ...prev.annotations],
-                };
-              });
-            })
-            .catch((err) => {
-              console.warn('Background annotation hydration warning:', err);
+      // Let Page 1 paint first, but never serialize before hydration completes.
+      // Early edits have already captured history, so merge the original data there too.
+      getOrCreateRuntime(tabId).hydration = (async () => {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 200));
+        if (!tabsRef.current.has(tabId)) return null;
+        try {
+          const original = await readAnnotationsOffThread(rawBytes, evictIdleBuffer);
+          if (original.length) {
+            const merge = <T extends HistorySnapshot>(snapshot: T): T => ({
+              ...snapshot, annotations: [...original, ...snapshot.annotations],
             });
-        }, 200);
-      }
+            commitTabState(tabId, (prev) => ({
+              ...merge(prev),
+              undoStack: prev.undoStack.map(merge),
+              redoStack: prev.redoStack.map(merge),
+            }));
+          }
+          return null;
+        } catch (error) {
+          const message = 'Cannot save safely because existing annotations could not be loaded. ' +
+            (error instanceof Error ? error.message : String(error));
+          commitTabState(tabId, (prev) => ({ ...prev, errorMessage: message }));
+          return new Error(message);
+        }
+      })();
 
       // 2. Extract document chapters (TOC) and metadata without blocking Page 1 rendering
       window.setTimeout(() => {
@@ -668,7 +654,8 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    openInitialPdfIfPresent(beginFileReadProgress)
+    // StrictMode replays effects. Only consume the one-shot CLI path on the live mount.
+    Promise.resolve().then(() => active ? openInitialPdfIfPresent(beginFileReadProgress) : null)
       .then((initial) => {
         if (active && initial) {
           return openDocumentInTab(initial);
@@ -1121,16 +1108,15 @@ export default function App() {
       isDrawingRef.current = active;
       if (!active) {
         lastEraseGestureIdRef.current = null;
-        const tabId = activeTabIdRef.current;
-        if (!tabId) return;
-        const rt = tabRuntimeRef.current.get(tabId);
-        if (rt?.pendingAutosaveAfterDraw && autosaveEnabledRef.current) {
-          rt.pendingAutosaveAfterDraw = false;
-          void performSaveTabInPlace(tabId, false);
+        for (const [id, rt] of tabRuntimeRef.current) {
+          if (rt.pendingAutosaveAfterDraw) {
+            rt.pendingAutosaveAfterDraw = false;
+            scheduleTabAutosave(id);
+          }
         }
       }
     },
-    [performSaveTabInPlace]
+    [scheduleTabAutosave]
   );
 
   const handleUndo = useCallback(() => {
@@ -1303,7 +1289,7 @@ export default function App() {
       setHostDragHover(false);
 
       const uriPaths = decodeFileUriList(e.dataTransfer?.getData('text/uri-list') ?? '');
-      if ((isTauriRuntime() || isElectronRuntime()) && uriPaths.length > 0) {
+      if (isTauriRuntime() && uriPaths.length > 0) {
         void openDroppedPaths(uriPaths, { x: e.clientX, y: e.clientY });
         return;
       }
@@ -1338,89 +1324,10 @@ export default function App() {
     };
   }, [handleDropFile, insertImageBlob, openDroppedPaths]);
 
-  const saveTabAs = useCallback(
-    async (tabId: string): Promise<boolean> => {
-      const tab = tabsRef.current.get(tabId);
-      if (!tab) return false;
-
-      clearTabAutosaveTimer(tabId);
-      const versionAtStart = tab.editVersion;
-      commitTabState(tabId, (prev) => ({
-        ...prev,
-        saveStatus: 'saving',
-        errorMessage: null,
-        conflictError: false,
-      }));
-
-      try {
-        const loadedFromDisk =
-          tab.docHandle.bytes.byteLength === 0 && Boolean(tab.docHandle.filePath);
-        const sourceBytes =
-          loadedFromDisk && tab.docHandle.filePath
-            ? await readBinaryFileByPath(tab.docHandle.filePath)
-            : tab.docHandle.bytes;
-
-        const nextBytes = await writeAnnotationsOffThread(
-          sourceBytes,
-          tab.annotations,
-          new Set(tab.deletedKeys),
-          loadedFromDisk
-        );
-        const res = await savePdfAs(tab.docHandle.filePath ?? tab.docHandle.fileName, nextBytes);
-        if (!res) {
-          commitTabState(tabId, (prev) => ({
-            ...prev,
-            saveStatus: prev.editVersion > 0 ? 'dirty' : 'idle',
-          }));
-          return false;
-        }
-        const nextSize = nextBytes.byteLength;
-        const evictIdle = canStreamHandleFromDisk(res.filePath, nextSize);
-        commitTabState(tabId, (prev) => {
-          const noNewerEdits = prev.editVersion === versionAtStart;
-          return {
-            ...prev,
-            docHandle: {
-              ...prev.docHandle,
-              bytes: evictIdle ? new Uint8Array(0) : nextBytes,
-              sizeBytes: nextSize,
-              fileName: res.fileName,
-              filePath: res.filePath,
-              mtimeMs: res.mtimeMs,
-              fsHandle: res.fsHandle ?? prev.docHandle.fsHandle,
-              canSaveInPlace: res.canSaveInPlace,
-            },
-            metadata: prev.metadata
-              ? {
-                  ...prev.metadata,
-                  fileName: res.fileName,
-                  filePath: res.filePath,
-                  fileSizeBytes: nextSize,
-                }
-              : prev.metadata,
-            deletedKeys: [],
-            saveStatus: noNewerEdits ? 'saved' : 'dirty',
-          };
-        });
-        persistTabSettingsNow(tabId);
-        return true;
-      } catch (err) {
-        commitTabState(tabId, (prev) => ({
-          ...prev,
-          saveStatus: 'error',
-          errorMessage: err instanceof Error ? err.message : String(err),
-        }));
-        return false;
-      }
-    },
-    [clearTabAutosaveTimer, commitTabState, persistTabSettingsNow]
-  );
-
   const handleSaveAs = useCallback(async () => {
     const tabId = activeTabIdRef.current;
-    if (!tabId) return;
-    await saveTabAs(tabId);
-  }, [saveTabAs]);
+    if (tabId) await saveTab(tabId, 'as');
+  }, [saveTab]);
 
   const handleSelectTab = useCallback((tabId: string) => {
     if (!tabsRef.current.has(tabId)) return;
@@ -1499,12 +1406,14 @@ export default function App() {
     let failedTabId: string | null = null;
     for (const target of targets) {
       clearTabAutosaveTimer(target.tabId);
-      const ok = target.docHandle.canSaveInPlace
-        ? await performSaveTabInPlace(target.tabId, false)
-        : await saveTabAs(target.tabId);
-      if (!ok && !failedTabId) {
-        failedTabId = target.tabId;
-      }
+      const ok = await saveTab(target.tabId, 'save');
+      if (!ok && !failedTabId) failedTabId = target.tabId;
+    }
+
+    // A concurrent edit or another queued save must never be lost on exit.
+    for (const tab of tabsRef.current.values()) {
+      if (exitPrompt.mode === 'tab' && exitPrompt.tabId !== tab.tabId) continue;
+      if (isTabUnsaved(tab)) failedTabId ??= tab.tabId;
     }
 
     setExitSaving(false);
@@ -1531,9 +1440,8 @@ export default function App() {
     exitPrompt,
     exitSaving,
     finalizeCloseTab,
-    performSaveTabInPlace,
+    saveTab,
     persistTabSettingsNow,
-    saveTabAs,
   ]);
 
   const handleConfirmDiscardAndExit = useCallback(() => {
@@ -1815,7 +1723,7 @@ export default function App() {
   // Global keyboard shortcuts (including Ctrl+W close tab, Ctrl+Tab cycle tabs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) return;
+      if (exitPromptRef.current || isEditableTarget(e.target)) return;
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -1892,7 +1800,7 @@ export default function App() {
       } else if (key === 's') {
         e.preventDefault();
         if (activeTabIdRef.current) {
-          void performSaveTabInPlace(activeTabIdRef.current, false);
+          void saveTab(activeTabIdRef.current, 'save');
         }
       } else if (key === 'z' && e.shiftKey) {
         e.preventDefault();
@@ -1935,7 +1843,7 @@ export default function App() {
     handleToggleSpoilersVisible,
     handleUndo,
     handleZoomChange,
-    performSaveTabInPlace,
+    saveTab,
     triggerInsertImagePicker,
   ]);
 
@@ -2018,7 +1926,7 @@ export default function App() {
           spoilersVisible={anySpoilerVisible}
           onOpen={() => void handleOpen()}
           onSaveInPlace={() => {
-            if (activeTab) void performSaveTabInPlace(activeTab.tabId, false);
+            if (activeTab) void saveTab(activeTab.tabId, 'save');
           }}
           onSaveAs={() => void handleSaveAs()}
           onToggleAutosave={() => setAutosaveEnabled((prev) => !prev)}
@@ -2056,7 +1964,7 @@ export default function App() {
               <button
                 type="button"
                 className="error-action-btn"
-                onClick={() => void performSaveTabInPlace(activeTab.tabId, true)}
+                onClick={() => void saveTab(activeTab.tabId, 'force')}
               >
                 Force Overwrite
               </button>

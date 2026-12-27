@@ -19,7 +19,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
     "gen-sample": "node scripts/generate-sample-pdf.mjs",
-    "inspect-pdf": "node scripts/inspect-pdf-annots.mjs"
+    "inspect-pdf": "node scripts/inspect-pdf-annots.mjs",
+    "test:electron": "npm run build && node scripts/smoke-electron.cjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -37,11 +38,11 @@
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
-    "electron": "^35.0.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
-    "vitest": "^3.0.7",
+    "vitest": "^5.1.2",
     "wait-on": "^8.0.2"
   },
   "build": {
@@ -66,5 +67,10 @@
         "portable"
       ]
     }
+  },
+  "overrides": {
+    "minimatch@9 - 10": "^11.0.8",
+    "semver@7": "^7.8.6",
+    "tar@7": "^8.0.2"
   }
 }

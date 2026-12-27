@@ -32,7 +32,7 @@ export interface EdgePdfBridge {
   saveAsDialog: (req: { defaultPath?: string; bytes: Uint8Array }) => Promise<SaveAsResult | null>;
   getInitialFile: () => Promise<OpenedPdfFile | null>;
   setDirty: (dirty: boolean) => void;
-  getPathForFile: (file: File) => string;
+  openDrop: (file: File) => Promise<OpenedPdfFile | null>;
   onRequestFlushSave: (callback: () => void) => () => void;
   confirmFlushComplete: () => void;
 }

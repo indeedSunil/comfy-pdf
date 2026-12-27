@@ -1,9 +1,25 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { prepareDisplayBytes } from './pdfSerializerClient';
 import { isTauriRuntime } from './fileAdapter';
 
-const dedicatedWorkers = new WeakMap<PDFDocumentProxy, pdfjsLib.PDFWorker>();
+interface OwnedWorker {
+  wrapper: pdfjsLib.PDFWorker;
+  port: Worker;
+}
+
+const dedicatedWorkers = new WeakMap<PDFDocumentProxy, OwnedWorker>();
+
+function releaseWorker(worker?: OwnedWorker) {
+  if (!worker) return;
+  // PDFWorker.fromPort treats the supplied Worker as caller-owned.
+  try {
+    worker.wrapper.destroy();
+  } finally {
+    worker.port.terminate();
+  }
+}
 
 /**
  * Linux WebKit2GTK/Skia can drop PUA-mapped ligatures, oldstyle figures, and small caps
@@ -45,7 +61,7 @@ export async function destroyPdfDocument(pdfDoc: PDFDocumentProxy): Promise<void
     // Ignore errors on already-destroyed transport
   }
   try {
-    dedicated?.destroy();
+    releaseWorker(dedicated);
   } catch {
     // Ignore errors on already-terminated worker
   }
@@ -60,12 +76,7 @@ export async function loadPdfDocument(
   pdfBytes: Uint8Array,
   options?: LoadPdfOptions
 ): Promise<PDFDocumentProxy> {
-  let dedicatedWorker: pdfjsLib.PDFWorker | undefined;
-  if (typeof Worker !== 'undefined') {
-    const rawPort = new PdfWorker();
-    dedicatedWorker = pdfjsLib.PDFWorker.fromPort({ port: rawPort });
-  }
-
+  const displayBytes = await prepareDisplayBytes(pdfBytes);
   const preferVectorFonts = shouldUseVectorFontPaths();
   let cMapUrl: string | undefined;
   let standardFontDataUrl: string | undefined;
@@ -83,35 +94,39 @@ export async function loadPdfDocument(
     }
   }
 
-  const loadingTask = pdfjsLib.getDocument({
-    data: pdfBytes.slice(),
-    ...(dedicatedWorker ? { worker: dedicatedWorker } : {}),
-    // CRITICAL: pdf.js asserts !disableFontFace whenever loadSystemFont runs, so keep these mutually exclusive
-    disableFontFace: preferVectorFonts,
-    useSystemFonts: !preferVectorFonts,
-    ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
-    ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
-    isEvalSupported: false,
-    // Prevent WebKit2GTK worker OffscreenCanvas/ImageDecoder crashes and bound giant embedded scans
-    isOffscreenCanvasSupported: false,
-    isImageDecoderSupported: false,
-    maxImageSize: 16_777_216,
-  });
-
-  if (options?.onProgress) {
-    loadingTask.onProgress = (prog: { loaded: number; total: number }) => {
-      options.onProgress?.(prog.loaded, prog.total);
-    };
-  }
-
+  let owned: OwnedWorker | undefined;
+  const port = typeof Worker !== 'undefined' ? new PdfWorker() : undefined;
   try {
+    if (port) owned = { port, wrapper: pdfjsLib.PDFWorker.fromPort({ port }) };
+    const loadingTask = pdfjsLib.getDocument({
+      data: displayBytes.slice(),
+      ...(owned ? { worker: owned.wrapper } : {}),
+      // CRITICAL: pdf.js asserts !disableFontFace whenever loadSystemFont runs, so keep these mutually exclusive
+      disableFontFace: preferVectorFonts,
+      useSystemFonts: !preferVectorFonts,
+      ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
+      ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
+      isEvalSupported: false,
+      // Prevent WebKit2GTK worker OffscreenCanvas/ImageDecoder crashes and bound giant embedded scans
+      isOffscreenCanvasSupported: false,
+      isImageDecoderSupported: false,
+      maxImageSize: 16_777_216,
+    });
+
+    if (options?.onProgress) {
+      loadingTask.onProgress = (prog: { loaded: number; total: number }) => {
+        options.onProgress?.(prog.loaded, prog.total);
+      };
+    }
+
     const doc = await loadingTask.promise;
-    if (dedicatedWorker) {
-      dedicatedWorkers.set(doc, dedicatedWorker);
+    if (owned) {
+      dedicatedWorkers.set(doc, owned);
     }
     return doc;
   } catch (err) {
-    dedicatedWorker?.destroy();
+    if (owned) releaseWorker(owned);
+    else port?.terminate();
     throw err;
   }
 }

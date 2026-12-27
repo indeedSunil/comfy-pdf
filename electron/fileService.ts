@@ -42,14 +42,21 @@ export interface SaveOptions {
  */
 export async function readPdfFile(filePath: string): Promise<OpenedPdfFile> {
   const absPath = path.resolve(filePath);
-  const [stat, buf] = await Promise.all([fs.stat(absPath), fs.readFile(absPath)]);
-  return {
-    filePath: absPath,
-    fileName: path.basename(absPath),
-    bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
-    mtimeMs: stat.mtimeMs,
-    size: stat.size,
-  };
+  const handle = await fs.open(absPath, 'r');
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error('Expected a regular file.');
+    const buf = await handle.readFile();
+    return {
+      filePath: absPath,
+      fileName: path.basename(absPath),
+      bytes: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+    };
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
@@ -66,20 +73,23 @@ export async function atomicSavePdfInPlace(
   const dir = path.dirname(absPath);
   const base = path.basename(absPath);
 
-  let targetMode = 0o644;
+  let targetMode = 0o600;
   try {
     const existingStat = await fs.stat(absPath);
     targetMode = existingStat.mode & 0o777;
     if (
       options?.expectedMtimeMs !== undefined &&
       !options?.force &&
-      Math.abs(existingStat.mtimeMs - options.expectedMtimeMs) > 1
+      existingStat.mtimeMs !== options.expectedMtimeMs
     ) {
       throw new FileConflictError(absPath, options.expectedMtimeMs, existingStat.mtimeMs);
     }
   } catch (err) {
     if (err instanceof FileConflictError) throw err;
     const nodeErr = err as NodeJS.ErrnoException;
+    if (nodeErr.code === 'ENOENT' && options?.expectedMtimeMs !== undefined && !options.force) {
+      throw new FileConflictError(absPath, options.expectedMtimeMs, 0);
+    }
     if (nodeErr.code !== 'ENOENT') {
       throw err;
     }
@@ -88,15 +98,21 @@ export async function atomicSavePdfInPlace(
   await fs.mkdir(dir, { recursive: true });
   const tmpPath = path.join(dir, `.${base}.${process.pid}.${randomUUID()}.tmp`);
 
+  const handle = await fs.open(tmpPath, 'wx', 0o600);
   try {
-    const handle = await fs.open(tmpPath, 'w', targetMode);
     try {
       await handle.writeFile(bytes);
+      await handle.chmod(targetMode);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    await fs.chmod(tmpPath, targetMode).catch(() => {});
+    if (options?.expectedMtimeMs !== undefined && !options.force) {
+      const current = await fs.stat(absPath);
+      if (current.mtimeMs !== options.expectedMtimeMs) {
+        throw new FileConflictError(absPath, options.expectedMtimeMs, current.mtimeMs);
+      }
+    }
     await fs.rename(tmpPath, absPath);
   } catch (err) {
     await fs.unlink(tmpPath).catch(() => {});

@@ -383,6 +383,19 @@ export const PdfPageView = memo(function PdfPageView({
     };
   }, [pageNumber, registerPageElement]);
 
+  // A tab switch, tool change or virtualized page unmount can remove the
+  // captured element before pointerup. Do not leave autosave suspended.
+  useEffect(() => () => {
+    if (activePointerIdRef.current === null && !shapeDragRef.current) return;
+    activePointerIdRef.current = null;
+    activeStrokeRef.current = null;
+    activeShapeStartRef.current = null;
+    activeShapeEndRef.current = null;
+    shapeDragRef.current = null;
+    isErasingRef.current = false;
+    onDrawingStateChange(false);
+  }, [toolMode, onDrawingStateChange]);
+
   // Keep live wet-ink canvas backing store sized cleanly within safe VRAM limits
   useLayoutEffect(() => {
     const live = liveCanvasRef.current;
@@ -690,7 +703,7 @@ export const PdfPageView = memo(function PdfPageView({
   };
 
   const handleLivePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || activePointerIdRef.current !== null) return;
     const live = liveCanvasRef.current;
     if (!live) return;
 
@@ -1391,6 +1404,7 @@ export const PdfPageView = memo(function PdfPageView({
           onPointerMove={handleLivePointerMove}
           onPointerUp={(e) => finishPointerGesture(e, false)}
           onPointerCancel={(e) => finishPointerGesture(e, true)}
+          onLostPointerCapture={(e) => finishPointerGesture(e, true)}
           onPointerLeave={() => {
             if (toolMode === 'eraser' && !isErasingRef.current) {
               clearLiveCanvas();

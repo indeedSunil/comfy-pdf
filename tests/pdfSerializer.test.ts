@@ -622,3 +622,127 @@ describe('pdfSerializer', () => {
     expect(cleanedDoc.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY))).toBeUndefined();
   });
 });
+
+describe('repeated saves', () => {
+  const note: NoteAnnotation = {
+    type: 'note', id: 'test', pageIndex: 0, x: 40, y: 200, color: '#FFE666',
+    text: 'Review', createdByApp: true,
+  };
+
+  it('keeps the number of stored objects stable, including margin streams', async () => {
+    const items = [note, { ...note, id: 'margin', x: -20 }];
+    const first = await writeAnnotationsToPdf(await createPdfWithLink(), items);
+    let bytes = first;
+    for (let i = 0; i < 10; i++) bytes = await writeAnnotationsToPdf(bytes, items);
+    const count = async (data: Uint8Array) =>
+      (await PDFDocument.load(data)).context.enumerateIndirectObjects().length;
+    expect(await count(bytes)).toBe(await count(first));
+    expect(bytes.length).toBeLessThan(first.length + 128);
+  });
+
+  it('preserves note text with Unicode, backslashes and unmatched parentheses', async () => {
+    const text = 'नमस्ते (page 4 \\notes';
+    const bytes = await writeAnnotationsToPdf(await createPdfWithLink(), [{ ...note, text }]);
+    expect(await readAnnotationsFromPdf(bytes)).toMatchObject([{ text }]);
+  });
+
+  it('preserves links and widgets even when annotation names collide', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    const refs = ['Link', 'Widget'].map((Subtype) => doc.context.register(
+      doc.context.obj({ Subtype, NM: PDFString.of('ef-test'), Rect: [0, 0, 40, 40] })
+    ));
+    page.node.set(PDFName.of('Annots'), doc.context.obj(refs));
+    const bytes = await writeAnnotationsToPdf(await doc.save(), [], new Set(['ef-test']));
+    expect(getPageAnnotSubtypesAndNames(await PDFDocument.load(bytes), 0).map(a => a.subtype))
+      .toEqual(['Link', 'Widget']);
+  });
+});
+
+it('ignores invalid private margin entries without dropping valid notes', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage();
+  const items = [
+    { type: 'ink', strokes: [null], color: '#fff000', opacity: 1, strokeWidth: 3 },
+    { type: 'image', mimeType: 'text/html' },
+    { type: 'note', x: -20, y: 120, color: '#FFE666', text: 'Good' },
+  ].map((item, i) => ({ ...item, id: String(i), pageIndex: 0 }));
+  const stream = doc.context.flateStream(JSON.stringify({ version: 1, annotations: items }));
+  doc.catalog.set(PDFName.of(EF_MARGIN_CATALOG_KEY), doc.context.register(stream));
+  expect(await readAnnotationsFromPdf(await doc.save())).toMatchObject([{ text: 'Good' }]);
+});
+
+it('retains appearance streams that are shared with a live page', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage();
+  const shared = doc.context.register(doc.context.flateStream('q Q'));
+  page.node.set(PDFName.of('Contents'), shared);
+  const old = doc.context.register(doc.context.obj({
+    Subtype: 'Text', NM: PDFString.of('ef-old'), AP: { N: shared }, P: page.ref,
+  }));
+  page.node.set(PDFName.of('Annots'), doc.context.obj([old]));
+  const reloaded = await PDFDocument.load(await writeAnnotationsToPdf(await doc.save(), []));
+  expect(reloaded.getPage(0).node.lookup(PDFName.of('Contents'))).toBeInstanceOf(PDFRawStream);
+});
+
+describe('custom font encodings', () => {
+  async function fontFixture() {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    const encoding = doc.context.obj({
+      Type: 'Encoding',
+      Differences: [1, 'one#232eoldstyle', 'S#232esc', 'T#235fh', 'f#235ff#235fi'],
+    });
+    const font = doc.context.obj({
+      Type: 'Font', Subtype: 'Type1', BaseFont: 'ABCDEF#232bMinion#232dRegular',
+      Encoding: doc.context.register(encoding),
+    });
+    page.node.set(PDFName.of('Resources'), doc.context.obj({
+      Font: { F1: doc.context.register(font) },
+    }));
+    doc.catalog.set(PDFName.of('Unrelated'), PDFName.of('one#232eoldstyle'));
+    doc.setTitle('Literal /one#232eoldstyle');
+    return doc.save({ useObjectStreams: false });
+  }
+
+  async function checkNames(bytes: Uint8Array) {
+    const doc = await PDFDocument.load(bytes);
+    const fonts = doc.getPage(0).node.Resources()!.lookup(PDFName.of('Font'), PDFDict);
+    const font = fonts.lookup(PDFName.of('F1'), PDFDict);
+    const encoding = font.lookup(PDFName.of('Encoding'), PDFDict);
+    expect(font.get(PDFName.of('BaseFont'))?.toString()).toBe('/ABCDEF+Minion-Regular');
+    expect(encoding.lookup(PDFName.of('Differences'), PDFArray).asArray().map(String))
+      .toEqual(['1', '/one.oldstyle', '/S.sc', '/T_h', '/f_f_i']);
+    expect(doc.catalog.get(PDFName.of('Unrelated'))?.toString()).toBe('/one#232eoldstyle');
+    expect(doc.getTitle()).toBe('Literal /one#232eoldstyle');
+  }
+
+  it('repairs damaged font names in the display copy and across repeated saves', async () => {
+    const { prepareDisplayBytes } = await import('../src/core/pdfSerializerClient');
+    const original = await fontFixture();
+    const copy = original.slice();
+    await checkNames(await prepareDisplayBytes(original));
+    expect(original).toEqual(copy);
+    const saved = await writeAnnotationsToPdf(original, []);
+    await checkNames(saved);
+    await checkNames(await writeAnnotationsToPdf(saved, []));
+  });
+
+  it('leaves healthy PDFs alone on open and protects lowercase escapes during save', async () => {
+    const { prepareDisplayBytes } = await import('../src/core/pdfSerializerClient');
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    doc.catalog.set(PDFName.of('Fixture'), doc.context.register(doc.context.obj({
+      Type: 'Encoding', Differences: [31, 'T___h'],
+    })));
+    const raw = await doc.save({ useObjectStreams: false });
+    // Equal-length substitution keeps the original xref offsets intact.
+    const original = Uint8Array.from(Buffer.from(
+      Buffer.from(raw).toString('latin1').replace('/T___h', '/T#5fh'), 'latin1'
+    ));
+    expect(await prepareDisplayBytes(original)).toBe(original);
+    const saved = await PDFDocument.load(await writeAnnotationsToPdf(original, []));
+    const encoding = saved.catalog.lookup(PDFName.of('Fixture'), PDFDict);
+    expect(encoding.lookup(PDFName.of('Differences'), PDFArray).get(1).toString()).toBe('/T_h');
+  });
+});

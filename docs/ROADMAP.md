@@ -89,6 +89,14 @@
 - [x] Transparent no-box side-margin text annotations with automatic monochrome contrast adaptation (`resolveMarginTextColor`)
 - [x] Confirmation dialog when closing even saved tabs via `Ctrl+W` (`ConfirmExitDialog` `mode: 'close-tab'`)
 
+## M6.11 — Save integrity, security and performance
+- [x] Serialize per-tab saves after annotation loading, preserve early history, pause autosave during gestures and exit prompts, and detect external changes.
+- [x] Protect unrelated PDF entries and shared resources, validate private margin data, preserve Unicode note contents and reclaim obsolete appearances.
+- [x] Restrict desktop file access, sandbox Electron, tighten production content policy and update development and native dependencies.
+- [x] Terminate owned PDF workers, scan large files off-thread and load the fallback serializer on demand.
+- [x] Add Electron smoke tests for ordinary and large PDFs.
+- [x] Recover oldstyle digits, small caps and ligatures from double-escaped font encodings on open and preserve them across saves.
+
 ## M7: Browser MV3 Extension & Future Enhancements (Postponed)
 - [ ] Add `extension/` Manifest V3 bundle reusing `src/` + File System Access API
 - [ ] Add Ctrl+F text search highlight and sidebar page thumbnails

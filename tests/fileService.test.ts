@@ -80,3 +80,24 @@ describe('atomicSavePdfInPlace', () => {
     expect(after).toBe('v3-ours');
   });
 });
+
+describe('in-place conflict handling', () => {
+  it('does not recreate a deleted document or leave temporary files', async () => {
+    const dir = await makeTempDir();
+    const file = path.join(dir, 'deleted.pdf');
+    await expect(atomicSavePdfInPlace(file, new Uint8Array([1]), {
+      expectedMtimeMs: Date.now(),
+    })).rejects.toBeInstanceOf(FileConflictError);
+    expect(await fs.readdir(dir)).toEqual([]);
+  });
+
+  it('detects a sub-millisecond timestamp change', async () => {
+    const file = path.join(await makeTempDir(), 'edited.pdf');
+    await fs.writeFile(file, 'original');
+    const { mtimeMs } = await fs.stat(file);
+    await expect(atomicSavePdfInPlace(file, new Uint8Array([1]), {
+      expectedMtimeMs: mtimeMs - 0.5,
+    })).rejects.toBeInstanceOf(FileConflictError);
+    expect(await fs.readFile(file, 'utf8')).toBe('original');
+  });
+});

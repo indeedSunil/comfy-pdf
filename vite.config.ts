@@ -11,6 +11,10 @@ const pdfjsAssetDirs = ['cmaps', 'standard_fonts'] as const;
 function pdfjsAssetsPlugin(): Plugin {
   return {
     name: 'folio-pdfjs-assets',
+    transformIndexHtml(html, ctx) {
+      // Vite's development-only React refresh preamble is an inline script.
+      return ctx.server ? html.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") : html;
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url?.split('?')[0] ?? '';
@@ -37,6 +41,8 @@ function pdfjsAssetsPlugin(): Plugin {
       });
     },
     closeBundle() {
+      fs.mkdirSync(path.resolve(__dirname, 'dist/samples'), { recursive: true });
+      fs.copyFileSync(path.resolve(__dirname, 'samples/welcome.pdf'), path.resolve(__dirname, 'dist/samples/welcome.pdf'));
       const distPdfjs = path.resolve(__dirname, 'dist/pdfjs');
       for (const dir of pdfjsAssetDirs) {
         const src = path.resolve(pdfjsRoot, dir);

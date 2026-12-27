@@ -4,7 +4,7 @@ import type {
   SerializerWorkerResponse,
 } from '../workers/pdfSerializer.worker';
 import type { Annotation } from '../types/annotations';
-import { readAnnotationsFromPdf, writeAnnotationsToPdf } from './pdfSerializer';
+import { hasPotentialEditableAnnotations } from './annotationData';
 
 interface PendingJob {
   resolve: (res: SerializerWorkerResponse) => void;
@@ -88,49 +88,50 @@ function toDetachedTransferBuffer(bytes: Uint8Array, allowDetachSource: boolean)
   return bytes.slice().buffer;
 }
 
-const ASCII_EF_MARGIN = [47, 69, 70, 77, 97, 114, 103, 105, 110, 68, 97, 116, 97]; // "/EFMarginData"
-
-const ANNOTATION_SCAN_TOKENS: number[][] = [
-  ASCII_EF_MARGIN,
-  [47, 79, 98, 106, 83, 116, 109], // "/ObjStm" (compressed object stream — must inspect via pdf-lib)
-  [47, 72, 105, 103, 104, 108, 105, 103, 104, 116], // "/Highlight"
-  [47, 73, 110, 107], // "/Ink"
-  [47, 70, 114, 101, 101, 84, 101, 120, 116], // "/FreeText"
-  [47, 83, 113, 117, 97, 114, 101], // "/Square"
-  [47, 67, 105, 114, 99, 108, 101], // "/Circle"
-  [47, 76, 105, 110, 101], // "/Line"
-  [47, 83, 116, 97, 109, 112], // "/Stamp"
-  [47, 65, 110, 110, 111, 116, 115], // "/Annots"
-];
-
-function containsByteSubsequence(haystack: Uint8Array, needle: number[]): boolean {
-  const nLen = needle.length;
-  const limit = haystack.byteLength - nLen;
-  if (limit < 0) return false;
-  const first = needle[0];
-  outer: for (let i = 0; i <= limit; i++) {
-    if (haystack[i] !== first) continue;
-    for (let j = 1; j < nLen; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
+function dispatchJob(worker: Worker, req: SerializerWorkerRequest): Promise<SerializerWorkerResponse> {
+  return new Promise((resolve, reject) => {
+    pendingJobs.set(req.id, { resolve, reject });
+    try {
+      worker.postMessage(req, [req.pdfBuffer]);
+    } catch (error) {
+      pendingJobs.delete(req.id);
+      scheduleIdleWorkerRelease();
+      reject(error);
     }
-    return true;
+  });
+}
+
+// Match the distinctive double escapes left in uncompressed font dictionaries.
+// A normal PDF (including valid lowercase escapes) needs no rewrite on open.
+export function mayNeedFontRepair(bytes: Uint8Array): boolean {
+  for (let i = bytes.indexOf(35); i !== -1; i = bytes.indexOf(35, i + 1)) {
+    if (bytes[i + 1] !== 50 || bytes[i + 2] !== 51) continue; // #23
+    const code = String.fromCharCode(bytes[i + 3], bytes[i + 4]);
+    if (code === '2e' || code === '5f' || code === '2b' || code === '2d') return true;
   }
   return false;
 }
 
-/**
- * Fast O(N) zero-allocation pre-check: if a PDF contains no `/Annots`, no `/EFMarginData`,
- * and no compressed `/ObjStm` streams, it cannot contain any editable annotations — allowing
- * 100-400 MB scanned books and slides to skip spawning `pdf-lib` completely on open.
- */
-export function hasPotentialEditableAnnotations(bytes: Uint8Array): boolean {
-  for (const token of ANNOTATION_SCAN_TOKENS) {
-    if (containsByteSubsequence(bytes, token)) {
-      return true;
+export async function prepareDisplayBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  if (!mayNeedFontRepair(bytes)) return bytes;
+  try {
+    const worker = getOrCreateWorker();
+    if (!worker) {
+      const { repairDisplayFonts } = await import('./pdfFontNames');
+      return await repairDisplayFonts(bytes);
     }
+    const res = await dispatchJob(worker, {
+      id: nextJobId++, kind: 'fonts', pdfBuffer: bytes.slice().buffer,
+    });
+    if (res.ok && res.kind === 'fonts') return new Uint8Array(res.pdfBuffer);
+  } catch (error) {
+    // PDF.js can still display some documents that pdf-lib cannot parse.
+    console.warn('Unable to normalize embedded fonts', error);
   }
-  return false;
+  return bytes;
 }
+
+export { hasPotentialEditableAnnotations };
 
 /**
  * Hydrates PDF `/Annots` and `/EFMarginData` off the main UI thread.
@@ -141,22 +142,18 @@ export async function readAnnotationsOffThread(
   pdfBytes: Uint8Array,
   allowDetachSource = false
 ): Promise<Annotation[]> {
+  // Avoid copying unannotated small files. Large scans run exclusively in the worker.
+  if (pdfBytes.length < 4 * 1024 * 1024 && !hasPotentialEditableAnnotations(pdfBytes)) return [];
   const worker = getOrCreateWorker();
   if (!worker) {
+    const { readAnnotationsFromPdf } = await import('./pdfSerializer');
     return readAnnotationsFromPdf(pdfBytes);
   }
 
-  const id = nextJobId++;
-  const buf = toDetachedTransferBuffer(pdfBytes, allowDetachSource);
-
-  const res = await new Promise<SerializerWorkerResponse>((resolve, reject) => {
-    pendingJobs.set(id, { resolve, reject });
-    const req: SerializerWorkerRequest = {
-      id,
-      kind: 'read',
-      pdfBuffer: buf,
-    };
-    worker.postMessage(req, [buf]);
+  const res = await dispatchJob(worker, {
+    id: nextJobId++,
+    kind: 'read',
+    pdfBuffer: toDetachedTransferBuffer(pdfBytes, allowDetachSource),
   });
 
   if (res.ok && res.kind === 'read') {
@@ -177,22 +174,16 @@ export async function writeAnnotationsOffThread(
 ): Promise<Uint8Array> {
   const worker = getOrCreateWorker();
   if (!worker) {
+    const { writeAnnotationsToPdf } = await import('./pdfSerializer');
     return writeAnnotationsToPdf(pdfBytes, annotations, deletedKeys);
   }
 
-  const id = nextJobId++;
-  const buf = toDetachedTransferBuffer(pdfBytes, allowDetachSource);
-
-  const res = await new Promise<SerializerWorkerResponse>((resolve, reject) => {
-    pendingJobs.set(id, { resolve, reject });
-    const req: SerializerWorkerRequest = {
-      id,
-      kind: 'write',
-      pdfBuffer: buf,
-      annotations,
-      deletedKeys: Array.from(deletedKeys),
-    };
-    worker.postMessage(req, [buf]);
+  const res = await dispatchJob(worker, {
+    id: nextJobId++,
+    kind: 'write',
+    pdfBuffer: toDetachedTransferBuffer(pdfBytes, allowDetachSource),
+    annotations,
+    deletedKeys: Array.from(deletedKeys),
   });
 
   if (res.ok && res.kind === 'write') {

@@ -7,6 +7,8 @@ import {
   PDFHexString,
   PDFName,
   PDFNumber,
+  PDFObject,
+  PDFStream,
   PDFRawStream,
   PDFRef,
   PDFString,
@@ -26,38 +28,14 @@ import type {
   TextAnnotation,
   TextFontFamily,
 } from '../types/annotations';
+import { normalizeFontNames } from './pdfFontNames';
+import { isMarginAnnotation } from './annotationData';
 import { base64ToBytes, bytesToBase64 } from './base64';
+
+export { isMarginAnnotation } from './annotationData';
 
 export const APP_ANNOT_PREFIX = 'ef-';
 export const EF_MARGIN_CATALOG_KEY = 'EFMarginData';
-
-/**
- * Returns true if any part of `annot` extends into the left/right gray side gutters
- * outside the physical PDF page width `[0, pageWidthPt]`.
- */
-export function isMarginAnnotation(annot: Annotation, pageWidthPt: number): boolean {
-  switch (annot.type) {
-    case 'highlight':
-      return false;
-    case 'note':
-      return annot.x < -1 || annot.x > pageWidthPt + 1;
-    case 'text':
-      return (
-        annot.x < -1 ||
-        annot.x >= pageWidthPt - 2 ||
-        annot.x + annot.width / 2 < 0 ||
-        annot.x + annot.width / 2 > pageWidthPt
-      );
-    case 'image':
-      return annot.x < -1 || annot.x + annot.width > pageWidthPt + 1;
-    case 'shape':
-      return Math.min(annot.x1, annot.x2) < -1 || Math.max(annot.x1, annot.x2) > pageWidthPt + 1;
-    case 'ink':
-      return annot.strokes.some((stroke) =>
-        stroke.some((pt) => pt.x < -1 || pt.x > pageWidthPt + 1)
-      );
-  }
-}
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
@@ -194,6 +172,75 @@ function computeInkRect(strokes: PdfPoint[][], strokeWidth: number): PdfRect {
   return [fmtNum(minX - pad), fmtNum(minY - pad), fmtNum(maxX + pad), fmtNum(maxY + pad)];
 }
 
+const editableSubtypes = new Set(['Highlight', 'Ink', 'FreeText', 'Square', 'Circle', 'Line', 'Text']);
+
+function isEditableEntry(doc: PDFDocument, entry: PDFDict, subtype?: string, nm?: string): boolean {
+  return editableSubtypes.has(subtype ?? '') || (
+    subtype === 'Stamp' && !!nm?.startsWith(APP_ANNOT_PREFIX) &&
+    doc.context.lookup(entry.get(PDFName.of('EFImageData'))) instanceof PDFRawStream
+  );
+}
+
+// pdf-lib writes every registered object, even detached annotation appearances and images.
+// Only reclaim objects reached from replaced entries, stopping at any shared live object.
+function releaseReplacedObjects(doc: PDFDocument, replaced: PDFObject[]): void {
+  if (!replaced.length) return;
+  const seen = new Set<PDFObject>();
+  function walk(stack: PDFObject[], remove: boolean) {
+    while (stack.length) {
+      const item = stack.pop()!;
+      if (seen.has(item)) continue;
+      seen.add(item);
+      if (item instanceof PDFRef) {
+        const resolved = doc.context.lookup(item);
+        if (resolved) stack.push(resolved);
+        if (remove) doc.context.delete(item);
+      } else if (item instanceof PDFStream) {
+        stack.push(item.dict);
+      } else if (item instanceof PDFDict) {
+        for (const value of item.values()) stack.push(value);
+      } else if (item instanceof PDFArray) {
+        for (let i = 0; i < item.size(); i++) stack.push(item.get(i));
+      }
+    }
+  }
+  walk(Object.values(doc.context.trailerInfo).filter((v): v is PDFObject => !!v), false);
+  walk(replaced, true);
+}
+
+// Private margin JSON comes from the file. Validate nested geometry and content
+// before passing it to React, ink generation or the image decoder.
+function validMarginItem(item: Annotation, pages: number): boolean {
+  if (!item || typeof item.id !== 'string' || !item.id || !Number.isInteger(item.pageIndex) ||
+      item.pageIndex < 0 || item.pageIndex >= pages) return false;
+  const color = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  const point = (p: PdfPoint) => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  switch (item.type) {
+    case 'text':
+      return point(item) && color(item.color) && typeof item.text === 'string' &&
+        Number.isFinite(item.width) && Number.isFinite(item.fontSize) &&
+        ['sans', 'serif', 'mono'].includes(item.fontFamily) &&
+        [item.bold, item.italic, item.underline].every(v => typeof v === 'boolean');
+    case 'note':
+      return point(item) && color(item.color) && typeof item.text === 'string';
+    case 'shape':
+      return ['line', 'rect', 'circle'].includes(item.shapeKind) && color(item.color) &&
+        (!item.fillColor || item.fillColor === 'transparent' || color(item.fillColor)) &&
+        [item.x1, item.x2, item.y1, item.y2, item.strokeWidth, item.opacity].every(Number.isFinite);
+    case 'image':
+      return point(item) && ['image/png', 'image/jpeg'].includes(item.mimeType) &&
+        typeof item.dataBase64 === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(item.dataBase64) &&
+        [item.width, item.height, item.aspectRatio, item.opacity].every(Number.isFinite);
+    case 'ink':
+      return color(item.color) && Number.isFinite(item.strokeWidth) && Number.isFinite(item.opacity) &&
+        Array.isArray(item.strokes) && item.strokes.every(stroke =>
+          Array.isArray(stroke) && stroke.length > 0 && stroke.every(p =>
+            point(p) && (p.pressure === undefined || Number.isFinite(p.pressure))));
+    default:
+      return false;
+  }
+}
+
 function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
   annotations: Annotation[];
   managedIndicesByPage: Map<number, Set<number>>;
@@ -215,26 +262,13 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
       const subtype = readTextValue(entry.get(PDFName.of('Subtype')));
       const nm = readTextValue(entry.get(PDFName.of('NM')));
       const createdByApp = Boolean(nm && nm.startsWith(APP_ANNOT_PREFIX));
-      const isManagedStamp =
-        subtype === 'Stamp' &&
-        createdByApp &&
-        pdfDoc.context.lookup(entry.get(PDFName.of('EFImageData'))) instanceof PDFRawStream;
-
-      if (
-        subtype !== 'Highlight' &&
-        subtype !== 'Ink' &&
-        subtype !== 'FreeText' &&
-        subtype !== 'Square' &&
-        subtype !== 'Circle' &&
-        subtype !== 'Line' &&
-        subtype !== 'Text' &&
-        !isManagedStamp
-      ) {
-        continue;
-      }
+      if (!isEditableEntry(pdfDoc, entry, subtype, nm)) continue;
 
       const stableId = createdByApp && nm ? nm.slice(APP_ANNOT_PREFIX.length) : `${pageIndex}-${annotIndex}-${nm ?? 'ext'}`;
-      const sourceKey = nm ?? `idx:${pageIndex}:${annotIndex}`;
+      const original = annotsArr.get(annotIndex);
+      const sourceKey = nm ?? (original instanceof PDFRef
+        ? `ref:${original.tag}`
+        : `idx:${pageIndex}:${annotIndex}`);
 
       const colorArr = readNumberArray(pdfDoc, entry.get(PDFName.of('C')));
       const color = colorArr
@@ -411,7 +445,7 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
           sourceKey,
         };
         annotations.push(noteAnnot);
-      } else if (isManagedStamp) {
+      } else if (subtype === 'Stamp') {
         const rect = readNumberArray(pdfDoc, entry.get(PDFName.of('Rect')));
         const rawStream = pdfDoc.context.lookup(entry.get(PDFName.of('EFImageData')));
         if (!rect || rect.length < 4 || !(rawStream instanceof PDFRawStream)) continue;
@@ -507,13 +541,7 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
         };
         if (parsed?.version === 1 && Array.isArray(parsed.annotations)) {
           for (const item of parsed.annotations) {
-            if (
-              item &&
-              typeof item.id === 'string' &&
-              typeof item.pageIndex === 'number' &&
-              item.pageIndex >= 0 &&
-              item.pageIndex < pages.length
-            ) {
+            if (validMarginItem(item, pages.length)) {
               annotations.push({ ...item, createdByApp: true });
             }
           }
@@ -532,7 +560,6 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
  */
 export async function readAnnotationsFromPdf(pdfBytes: Uint8Array): Promise<Annotation[]> {
   const pdfDoc = await PDFDocument.load(pdfBytes, {
-    ignoreEncryption: true,
     updateMetadata: false,
   });
   return parseAnnotationsFromLoadedDoc(pdfDoc).annotations;
@@ -548,13 +575,14 @@ export async function extractAnnotationsAndDisplayPdf(pdfBytes: Uint8Array): Pro
   displayPdfBytes: Uint8Array;
 }> {
   const pdfDoc = await PDFDocument.load(pdfBytes, {
-    ignoreEncryption: true,
     updateMetadata: false,
   });
+  const fontsChanged = normalizeFontNames(pdfDoc);
   const { annotations, managedIndicesByPage } = parseAnnotationsFromLoadedDoc(pdfDoc);
 
   if (annotations.length === 0 || managedIndicesByPage.size === 0) {
-    return { annotations, displayPdfBytes: pdfBytes };
+    const displayPdfBytes = fontsChanged ? await pdfDoc.save({ updateFieldAppearances: false }) : pdfBytes;
+    return { annotations, displayPdfBytes };
   }
 
   const pages = pdfDoc.getPages();
@@ -922,11 +950,14 @@ export async function writeAnnotationsToPdf(
   deletedKeys: Set<string> = new Set()
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(pdfBytes, {
-    ignoreEncryption: true,
     updateMetadata: false,
   });
 
+  normalizeFontNames(pdfDoc);
   const pages = pdfDoc.getPages();
+  const replaced: PDFObject[] = [];
+  const oldMargin = pdfDoc.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY));
+  if (oldMargin) replaced.push(oldMargin);
   const appAnnotationsByPage = new Map<number, Annotation[]>();
   const marginAnnotations: Annotation[] = [];
 
@@ -975,12 +1006,13 @@ export async function writeAnnotationsToPdf(
         const dict = pdfDoc.context.lookup(rawRef);
         if (dict instanceof PDFDict) {
           const nm = readTextValue(dict.get(PDFName.of('NM')));
-          const syntheticKey = `idx:${pageIndex}:${i}`;
+          const subtype = readTextValue(dict.get(PDFName.of('Subtype')));
+          const sourceKey = nm ?? (rawRef instanceof PDFRef ? `ref:${rawRef.tag}` : `idx:${pageIndex}:${i}`);
           if (
-            (nm && nm.startsWith(APP_ANNOT_PREFIX)) ||
-            (nm && deletedKeys.has(nm)) ||
-            deletedKeys.has(syntheticKey)
+            isEditableEntry(pdfDoc, dict, subtype, nm) &&
+            (nm?.startsWith(APP_ANNOT_PREFIX) || deletedKeys.has(sourceKey))
           ) {
+            replaced.push(rawRef);
             continue;
           }
         }
@@ -991,6 +1023,8 @@ export async function writeAnnotationsToPdf(
     const pageAppAnnots = appAnnotationsByPage.get(pageIndex) ?? [];
     for (const annot of pageAppAnnots) {
       const nmValue = `${APP_ANNOT_PREFIX}${annot.id}`;
+      const name = /^[a-zA-Z0-9_.:-]+$/.test(nmValue)
+        ? PDFString.of(nmValue) : PDFHexString.fromText(nmValue);
       const rgb = hexToPdfRgb('color' in annot ? annot.color : '#0078D4');
 
       if (annot.type === 'highlight') {
@@ -1007,13 +1041,13 @@ export async function writeAnnotationsToPdf(
           C: rgb,
           CA: fmtNum(annot.opacity),
           F: 4,
-          NM: PDFString.of(nmValue),
+          NM: name,
           M: PDFString.of(modDateStr),
           P: page.ref,
           AP: { N: apRef },
         });
         if (annot.text) {
-          hlDict.set(PDFName.of('Contents'), PDFString.of(annot.text));
+          hlDict.set(PDFName.of('Contents'), PDFHexString.fromText(annot.text));
         }
 
         const ref = pdfDoc.context.register(hlDict);
@@ -1044,12 +1078,12 @@ export async function writeAnnotationsToPdf(
           Type: 'Annot',
           Subtype: 'FreeText',
           Rect: rect,
-          Contents: PDFString.of(annot.text),
+          Contents: PDFHexString.fromText(annot.text),
           DA: PDFString.of(daStr),
-          DS: PDFString.of(dsParts.join('; ')),
+          DS: PDFHexString.fromText(dsParts.join('; ')),
           C: rgb,
           F: 4,
-          NM: PDFString.of(nmValue),
+          NM: name,
           M: PDFString.of(modDateStr),
           P: page.ref,
           AP: { N: apRef },
@@ -1087,7 +1121,7 @@ export async function writeAnnotationsToPdf(
             W: fmtNum(annot.strokeWidth),
           },
           F: 4,
-          NM: PDFString.of(nmValue),
+          NM: name,
           M: PDFString.of(modDateStr),
           P: page.ref,
           AP: { N: apRef },
@@ -1124,10 +1158,10 @@ export async function writeAnnotationsToPdf(
           Subtype: 'Text',
           Name: 'Comment',
           Rect: rect,
-          Contents: PDFString.of(annot.text),
+          Contents: PDFHexString.fromText(annot.text),
           C: rgb,
           F: 4,
-          NM: PDFString.of(nmValue),
+          NM: name,
           M: PDFString.of(modDateStr),
           P: page.ref,
           AP: { N: apRef },
@@ -1184,7 +1218,7 @@ export async function writeAnnotationsToPdf(
           Rect: rect,
           CA: fmtNum(annot.opacity),
           F: 4,
-          NM: PDFString.of(nmValue),
+          NM: name,
           M: PDFString.of(modDateStr),
           P: page.ref,
           AP: { N: apRef },
@@ -1221,7 +1255,7 @@ export async function writeAnnotationsToPdf(
             W: fmtNum(annot.strokeWidth),
           },
           F: 4,
-          NM: PDFString.of(nmValue),
+          NM: name,
           M: PDFString.of(modDateStr),
           P: page.ref,
           AP: { N: apRef },
@@ -1255,5 +1289,6 @@ export async function writeAnnotationsToPdf(
     pdfDoc.catalog.delete(PDFName.of(EF_MARGIN_CATALOG_KEY));
   }
 
+  releaseReplacedObjects(pdfDoc, replaced);
   return pdfDoc.save({ useObjectStreams: false });
 }

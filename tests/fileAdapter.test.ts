@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { base64ToBytes, bytesToBase64, decodeFileUriList } from '../src/core/fileAdapter';
+import { describe, expect, it, vi } from 'vitest';
+import { base64ToBytes, bytesToBase64, decodeFileUriList, savePdfInPlace } from '../src/core/fileAdapter';
 
 describe('fileAdapter base64 helpers', () => {
   it('round-trips empty and small unaligned buffers cleanly', () => {
@@ -46,4 +46,23 @@ describe('decodeFileUriList (Linux X11/Wayland file-manager drag-and-drop)', () 
       '/home/linus/Books/Linear_Algebra.pdf',
     ]);
   });
+});
+
+it('checks browser file conflicts before opening a writable stream', async () => {
+  vi.stubGlobal('window', {});
+  const createWritable = vi.fn();
+  const fsHandle = {
+    createWritable, getFile: async () => ({ lastModified: 12, size: 10 }),
+  } as unknown as FileSystemFileHandle;
+  try {
+    for (const [mtimeMs, sizeBytes] of [[10, 10], [12, 11]]) {
+      await expect(savePdfInPlace({
+        fileName: 'test.pdf', filePath: null, bytes: new Uint8Array(),
+        mtimeMs, sizeBytes, fsHandle, canSaveInPlace: true,
+      }, new Uint8Array())).rejects.toThrow('ECONFLICT');
+    }
+    expect(createWritable).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

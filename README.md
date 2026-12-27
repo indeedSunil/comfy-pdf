@@ -57,7 +57,7 @@ Prebuilt Linux releases are published on the [GitHub Releases](https://github.co
 
 ### 1. System Prerequisites
 
-- **Node.js** 20+ and **npm**
+- **Node.js** 22.12+ on the 22.x line, 24.x or 26+ and **npm**
 - **Rust toolchain** (`cargo` and `rustc` — either installed via `rustup` or placed in `./.toolchain/`)
 - **Linux WebKit2GTK & GTK 3 development libraries** (required by Tauri v2):
 
@@ -108,6 +108,9 @@ npm run dev
 npm run typecheck
 npm test
 npm run tauri:test
+# Requires a desktop session. Uses a temporary PDF and profile.
+npm run test:electron
+npm run test:electron -- --large
 ```
 
 ## Architecture & Development Notes

@@ -7,6 +7,8 @@ use file_service::{
     PdfFileStat,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -17,6 +19,51 @@ use tauri_plugin_dialog::DialogExt;
 struct AppState {
     initial_pdf_path: Mutex<Option<PathBuf>>,
     is_dirty: AtomicBool,
+    files: FileAccess,
+}
+
+#[derive(Default)]
+struct FileAccess(Mutex<HashMap<PathBuf, (PathBuf, bool)>>);
+
+fn is_pdf(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+fn validate_output(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if !is_pdf(path) || !bytes.starts_with(b"%PDF-") {
+        return Err("Expected PDF output and a .pdf filename.".into());
+    }
+    Ok(())
+}
+
+impl FileAccess {
+    // Grants originate only from a native dialog, CLI argument, native drop or sample.
+    fn grant(&self, path: &Path, writable: bool) -> Result<(), String> {
+        let real = path.canonicalize().map_err(|e| e.to_string())?;
+        if !real.is_file() {
+            return Err("Expected a regular file.".into());
+        }
+        let can_write = writable && is_pdf(path) && is_pdf(&real);
+        let mut files = self.0.lock().map_err(|e| e.to_string())?;
+        files.insert(path.into(), (real.clone(), can_write));
+        files.insert(real.clone(), (real, can_write));
+        Ok(())
+    }
+
+    fn check(&self, path: &Path, write: bool) -> Result<PathBuf, String> {
+        let (real, writable) = self
+            .0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(path)
+            .cloned()
+            .ok_or("Select this file in the editor first.")?;
+        if (write && !writable) || path.canonicalize().map_err(|e| e.to_string())? != real {
+            return Err("File access denied or target changed.".into());
+        }
+        Ok(real)
+    }
 }
 
 #[derive(Serialize)]
@@ -128,9 +175,9 @@ fn percent_decode_utf8(input: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|e| e.to_string())
 }
 
-fn extract_raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
+fn extract_raw_body<'a>(request: &'a Request<'_>) -> Result<Cow<'a, [u8]>, String> {
     match request.body() {
-        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        InvokeBody::Raw(bytes) => Ok(Cow::Borrowed(bytes)),
         InvokeBody::Json(val) => {
             if let Some(arr) = val.as_array() {
                 let mut out = Vec::with_capacity(arr.len());
@@ -138,9 +185,9 @@ fn extract_raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
                     let b = v
                         .as_u64()
                         .ok_or_else(|| "Expected byte array in InvokeBody::Json".to_string())?;
-                    out.push(b as u8);
+                    out.push(u8::try_from(b).map_err(|_| "Invalid byte value")?);
                 }
-                Ok(out)
+                Ok(Cow::Owned(out))
             } else {
                 Err("Expected raw binary ArrayBuffer/Uint8Array IPC body".to_string())
             }
@@ -198,7 +245,10 @@ fn resolve_sample_path(app: &AppHandle) -> Option<PathBuf> {
 // Fast zero-base64 commands (run all filesystem I/O off the GTK main thread)
 
 #[tauri::command]
-async fn pick_pdf_dialog(app: AppHandle) -> Result<Option<PdfFileMetaPayload>, String> {
+async fn pick_pdf_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<PdfFileMetaPayload>, String> {
     let (tx, rx) = mpsc::channel();
     app.dialog()
         .file()
@@ -220,12 +270,17 @@ async fn pick_pdf_dialog(app: AppHandle) -> Result<Option<PdfFileMetaPayload>, S
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    state.files.grant(Path::new(&stat.file_path), true)?;
     Ok(Some(PdfFileMetaPayload::from(stat)))
 }
 
 #[tauri::command]
-async fn stat_pdf_path(file_path: String) -> Result<PdfFileMetaPayload, String> {
-    let stat = tauri::async_runtime::spawn_blocking(move || stat_pdf_file(Path::new(&file_path)))
+async fn stat_pdf_path(
+    file_path: String,
+    state: State<'_, AppState>,
+) -> Result<PdfFileMetaPayload, String> {
+    let path = state.files.check(Path::new(&file_path), false)?;
+    let stat = tauri::async_runtime::spawn_blocking(move || stat_pdf_file(&path))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
@@ -241,6 +296,9 @@ async fn stat_sample_pdf(app: AppHandle) -> Result<PdfFileMetaPayload, String> {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    app.state::<AppState>()
+        .files
+        .grant(Path::new(&stat.file_path), false)?;
     Ok(PdfFileMetaPayload::from(stat))
 }
 
@@ -260,12 +318,17 @@ async fn take_initial_pdf_stat(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    state.files.grant(Path::new(&stat.file_path), true)?;
     Ok(Some(PdfFileMetaPayload::from(stat)))
 }
 
 #[tauri::command]
-async fn read_binary_file(file_path: String) -> Result<Response, String> {
-    let bytes = tauri::async_runtime::spawn_blocking(move || read_raw_bytes(Path::new(&file_path)))
+async fn read_binary_file(
+    file_path: String,
+    state: State<'_, AppState>,
+) -> Result<Response, String> {
+    let path = state.files.check(Path::new(&file_path), false)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || read_raw_bytes(&path))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
@@ -273,11 +336,16 @@ async fn read_binary_file(file_path: String) -> Result<Response, String> {
 }
 
 #[tauri::command(async)]
-fn save_pdf_in_place_raw(request: Request<'_>) -> Result<SaveResultPayload, String> {
+fn save_pdf_in_place_raw(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<SaveResultPayload, String> {
     let meta: RawSaveMetaHeader = decode_meta_header(&request)?;
     let bytes = extract_raw_body(&request)?;
+    let path = state.files.check(Path::new(&meta.file_path), true)?;
+    validate_output(&path, &bytes)?;
     let res = atomic_save_pdf_in_place(
-        Path::new(&meta.file_path),
+        &path,
         &bytes,
         meta.expected_mtime_ms,
         meta.force.unwrap_or(false),
@@ -285,7 +353,7 @@ fn save_pdf_in_place_raw(request: Request<'_>) -> Result<SaveResultPayload, Stri
     .map_err(|e| e.to_string())?;
 
     Ok(SaveResultPayload {
-        file_path: res.file_path,
+        file_path: meta.file_path,
         saved_at: res.saved_at,
         mtime_ms: res.mtime_ms,
         size: res.size,
@@ -293,7 +361,10 @@ fn save_pdf_in_place_raw(request: Request<'_>) -> Result<SaveResultPayload, Stri
 }
 
 #[tauri::command(async)]
-fn save_pdf_as_raw(app: AppHandle, request: Request<'_>) -> Result<Option<SaveAsResultPayload>, String> {
+fn save_pdf_as_raw(
+    app: AppHandle,
+    request: Request<'_>,
+) -> Result<Option<SaveAsResultPayload>, String> {
     let meta: RawSaveAsMetaHeader = decode_meta_header(&request)?;
     let bytes = extract_raw_body(&request)?;
 
@@ -305,7 +376,10 @@ fn save_pdf_as_raw(app: AppHandle, request: Request<'_>) -> Result<Option<SaveAs
 
     if let Some(ref default_path) = meta.default_path {
         let p = Path::new(default_path);
-        if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty() && d.exists()) {
+        if let Some(parent) = p
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty() && d.exists())
+        {
             builder = builder.set_directory(parent);
         }
         if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
@@ -322,9 +396,16 @@ fn save_pdf_as_raw(app: AppHandle, request: Request<'_>) -> Result<Option<SaveAs
     let Some(target) = picked else {
         return Ok(None);
     };
-    let path = target.into_path().map_err(|e| e.to_string())?;
+    let mut path = target.into_path().map_err(|e| e.to_string())?;
+    if path.extension().is_none() {
+        path.set_extension("pdf");
+    }
+    validate_output(&path, &bytes)?;
     let res = atomic_save_pdf_in_place(&path, &bytes, None, true).map_err(|e| e.to_string())?;
 
+    app.state::<AppState>()
+        .files
+        .grant(Path::new(&res.file_path), true)?;
     let file_name = Path::new(&res.file_path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -342,7 +423,10 @@ fn save_pdf_as_raw(app: AppHandle, request: Request<'_>) -> Result<Option<SaveAs
 // Legacy base64 commands preserved for compatibility
 
 #[tauri::command]
-async fn open_pdf_dialog(app: AppHandle) -> Result<Option<OpenedPdfPayload>, String> {
+async fn open_pdf_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<OpenedPdfPayload>, String> {
     let (tx, rx) = mpsc::channel();
     app.dialog()
         .file()
@@ -364,12 +448,17 @@ async fn open_pdf_dialog(app: AppHandle) -> Result<Option<OpenedPdfPayload>, Str
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    state.files.grant(Path::new(&opened.file_path), true)?;
     Ok(Some(OpenedPdfPayload::from(opened)))
 }
 
 #[tauri::command]
-async fn read_pdf_path(file_path: String) -> Result<OpenedPdfPayload, String> {
-    let opened = tauri::async_runtime::spawn_blocking(move || read_pdf_file(Path::new(&file_path)))
+async fn read_pdf_path(
+    file_path: String,
+    state: State<'_, AppState>,
+) -> Result<OpenedPdfPayload, String> {
+    let path = state.files.check(Path::new(&file_path), false)?;
+    let opened = tauri::async_runtime::spawn_blocking(move || read_pdf_file(&path))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
@@ -389,13 +478,18 @@ async fn read_sample_pdf(app: AppHandle) -> Result<OpenedPdfPayload, String> {
 }
 
 #[tauri::command]
-async fn save_pdf_in_place(req: SaveInPlacePayload) -> Result<SaveResultPayload, String> {
+async fn save_pdf_in_place(
+    state: State<'_, AppState>,
+    req: SaveInPlacePayload,
+) -> Result<SaveResultPayload, String> {
+    let path = state.files.check(Path::new(&req.file_path), true)?;
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = BASE64_STANDARD
             .decode(&req.bytes_base64)
             .map_err(|e| format!("Invalid base64 payload: {}", e))?;
+        validate_output(&path, &bytes)?;
         let res = atomic_save_pdf_in_place(
-            Path::new(&req.file_path),
+            &path,
             &bytes,
             req.expected_mtime_ms,
             req.force.unwrap_or(false),
@@ -403,7 +497,7 @@ async fn save_pdf_in_place(req: SaveInPlacePayload) -> Result<SaveResultPayload,
         .map_err(|e| e.to_string())?;
 
         Ok(SaveResultPayload {
-            file_path: res.file_path,
+            file_path: req.file_path,
             saved_at: res.saved_at,
             mtime_ms: res.mtime_ms,
             size: res.size,
@@ -430,7 +524,10 @@ async fn save_pdf_as_dialog(
 
     if let Some(ref default_path) = req.default_path {
         let p = Path::new(default_path);
-        if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty() && d.exists()) {
+        if let Some(parent) = p
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty() && d.exists())
+        {
             builder = builder.set_directory(parent);
         }
         if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
@@ -450,7 +547,11 @@ async fn save_pdf_as_dialog(
     let Some(target) = picked else {
         return Ok(None);
     };
-    let path = target.into_path().map_err(|e| e.to_string())?;
+    let mut path = target.into_path().map_err(|e| e.to_string())?;
+    if path.extension().is_none() {
+        path.set_extension("pdf");
+    }
+    validate_output(&path, &bytes)?;
     let res = tauri::async_runtime::spawn_blocking(move || {
         atomic_save_pdf_in_place(&path, &bytes, None, true)
     })
@@ -458,6 +559,9 @@ async fn save_pdf_as_dialog(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
 
+    app.state::<AppState>()
+        .files
+        .grant(Path::new(&res.file_path), true)?;
     let file_name = Path::new(&res.file_path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -486,6 +590,7 @@ async fn get_initial_file(state: State<'_, AppState>) -> Result<Option<OpenedPdf
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+    state.files.grant(Path::new(&opened.file_path), true)?;
     Ok(Some(OpenedPdfPayload::from(opened)))
 }
 
@@ -508,6 +613,7 @@ pub fn run() {
         .manage(AppState {
             initial_pdf_path: Mutex::new(initial_path),
             is_dirty: AtomicBool::new(false),
+            files: FileAccess::default(),
         })
         .invoke_handler(tauri::generate_handler![
             pick_pdf_dialog,
@@ -544,8 +650,10 @@ pub fn run() {
                 }
                 DragDropEvent::Drop { paths, .. } => {
                     let _ = window.app_handle().emit("pdf:drag-hover", false);
+                    let state = window.state::<AppState>();
                     let all_paths: Vec<String> = paths
                         .iter()
+                        .filter(|path| state.files.grant(path, true).is_ok())
                         .map(|p| p.to_string_lossy().into_owned())
                         .collect();
                     if !all_paths.is_empty() {
@@ -562,7 +670,22 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::percent_decode_utf8;
+    use super::{percent_decode_utf8, validate_output, FileAccess};
+
+    #[test]
+    fn restricts_file_access_to_selected_files_and_pdf_writes() {
+        let access = FileAccess::default();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../samples/welcome.pdf");
+        assert!(access.check(&path, false).is_err());
+        access.grant(&path, false).unwrap();
+        assert!(access.check(&path, false).is_ok());
+        assert!(access.check(&path, true).is_err());
+        access.grant(&path, true).unwrap();
+        assert!(access.check(&path, true).is_ok());
+        assert!(validate_output(&path, b"invalid").is_err());
+        assert!(validate_output(&path, b"%PDF-1.7").is_ok());
+        assert!(validate_output(&path.with_extension("txt"), b"%PDF-1.7").is_err());
+    }
 
     #[test]
     fn decodes_percent_encoded_unicode_json_headers() {

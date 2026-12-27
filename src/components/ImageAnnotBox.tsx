@@ -74,6 +74,13 @@ export function ImageAnnotBox({
     moved: boolean;
   } | null>(null);
 
+  useEffect(() => () => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      onDrawingStateChange(false);
+    }
+  }, [onDrawingStateChange]);
+
   const dataUrl = useMemo(
     () => `data:${annot.mimeType};base64,${annot.dataBase64}`,
     [annot.mimeType, annot.dataBase64]

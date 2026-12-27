@@ -22,7 +22,7 @@ import {
 import { decodeFileUriList, isElectronRuntime, isTauriRuntime } from '../core/fileAdapter';
 import { isSupportedImageFile } from '../core/imageUtils';
 import type { PageSizePt } from '../core/pdfLoader';
-import { isMarginAnnotation } from '../core/pdfSerializer';
+import { isMarginAnnotation } from '../core/annotationData';
 import {
   SIDE_MARGIN_PT,
   type Annotation,

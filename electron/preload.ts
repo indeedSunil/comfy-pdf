@@ -14,7 +14,10 @@ contextBridge.exposeInMainWorld('edgePdf', {
     ipcRenderer.invoke('pdf:save-as-dialog', req),
   getInitialFile: () => ipcRenderer.invoke('pdf:get-initial-file'),
   setDirty: (dirty: boolean) => ipcRenderer.send('pdf:set-dirty', dirty),
-  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  openDrop: (file: File) => {
+    const path = webUtils.getPathForFile(file);
+    return path ? ipcRenderer.invoke('pdf:open-drop', path) : Promise.resolve(null);
+  },
   onRequestFlushSave: (callback: () => void) => {
     const listener = () => callback();
     ipcRenderer.on('pdf:request-flush-save', listener);

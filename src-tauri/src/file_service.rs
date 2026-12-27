@@ -151,7 +151,7 @@ pub fn atomic_save_pdf_in_place(
         .unwrap_or_else(|| "document.pdf".to_string());
 
     #[cfg(unix)]
-    let mut target_mode: u32 = 0o644;
+    let mut target_mode: u32 = 0o600;
 
     match fs::metadata(&abs_path) {
         Ok(existing_meta) => {
@@ -161,7 +161,7 @@ pub fn atomic_save_pdf_in_place(
             }
             if let Some(expected) = expected_mtime_ms {
                 let actual_mtime_ms = system_time_to_ms(existing_meta.modified()?);
-                if !force && (actual_mtime_ms - expected).abs() > 1.0 {
+                if !force && (actual_mtime_ms - expected).abs() > 0.001 {
                     return Err(FileServiceError::Conflict {
                         file_path: abs_path.to_string_lossy().into_owned(),
                         expected_mtime_ms: expected,
@@ -170,7 +170,15 @@ pub fn atomic_save_pdf_in_place(
                 }
             }
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(expected) = expected_mtime_ms.filter(|_| !force) {
+                return Err(FileServiceError::Conflict {
+                    file_path: abs_path.to_string_lossy().into_owned(),
+                    expected_mtime_ms: expected,
+                    actual_mtime_ms: 0.0,
+                });
+            }
+        }
         Err(err) => return Err(FileServiceError::Io(err.to_string())),
     }
 
@@ -185,26 +193,30 @@ pub fn atomic_save_pdf_in_place(
     let tmp_name = format!(".{}.{}.{}-{}.tmp", base, pid, nanos, seq);
     let tmp_path = dir.join(tmp_name);
 
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp_path)?;
     let write_result: Result<(), FileServiceError> = (|| {
-        let mut opts = OpenOptions::new();
-        opts.write(true).create_new(true);
+        file.write_all(bytes)?;
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(target_mode);
+        file.set_permissions(fs::Permissions::from_mode(target_mode))?;
+        file.sync_all()?;
+        drop(file);
+        if let Some(expected) = expected_mtime_ms.filter(|_| !force) {
+            let actual = system_time_to_ms(fs::metadata(&abs_path)?.modified()?);
+            if (actual - expected).abs() > 0.001 {
+                return Err(FileServiceError::Conflict {
+                    file_path: abs_path.to_string_lossy().into_owned(),
+                    expected_mtime_ms: expected,
+                    actual_mtime_ms: actual,
+                });
+            }
         }
-
-        {
-            let mut file = opts.open(&tmp_path)?;
-            file.write_all(bytes)?;
-            file.sync_all()?;
-        }
-
-        #[cfg(unix)]
-        {
-            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(target_mode));
-        }
-
         fs::rename(&tmp_path, &abs_path)?;
         Ok(())
     })();
