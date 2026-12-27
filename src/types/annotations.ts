@@ -19,6 +19,8 @@ export type ShapeKind = 'rect' | 'circle' | 'line';
 
 export type ToolbarPosition = 'top' | 'bottom';
 
+export type ThemeMode = 'dark' | 'light';
+
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
 /** Usable annotation gutter width (PDF 72-DPI points) on both left and right gray margins. */

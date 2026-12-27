@@ -54,6 +54,7 @@ import type {
   ShapeStyleConfig,
   TextAnnotation,
   TextStyleConfig,
+  ThemeMode,
   ToolMode,
 } from '../types/annotations';
 import { ImageAnnotBox } from './ImageAnnotBox';
@@ -91,6 +92,8 @@ function getCachedStrokeSvgPath(
 
 // Cap raster & wet-ink canvas dimensions to prevent WebKitGTK/Cairo surface OOM crashes at high zoom
 const MAX_RENDER_DPR = 2;
+const MIN_PDF_RENDER_SCALE = 2;
+const MAX_PDF_RENDER_DPR = 2.5;
 const MAX_CANVAS_PIXELS = 16_777_216; // 4096 x 4096 pixels (~64 MB RGBA upper bound)
 
 function computeSafeCanvasDpr(cssW: number, cssH: number): number {
@@ -98,6 +101,18 @@ function computeSafeCanvasDpr(cssW: number, cssH: number): number {
   const rawArea = Math.max(1, cssW * baseDpr) * Math.max(1, cssH * baseDpr);
   if (rawArea <= MAX_CANVAS_PIXELS) return baseDpr;
   return baseDpr * Math.sqrt(MAX_CANVAS_PIXELS / rawArea);
+}
+
+/**
+ * Supersamples PDF page rasterization to at least 2x (capped at 2.5x and 16.7M pixels)
+ * so body text stays razor sharp on 1x displays even at 75%-125% zoom.
+ */
+function computePdfCanvasDpr(cssW: number, cssH: number): number {
+  const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const baseScale = Math.min(Math.max(nativeDpr, MIN_PDF_RENDER_SCALE), MAX_PDF_RENDER_DPR);
+  const rawArea = Math.max(1, cssW * baseScale) * Math.max(1, cssH * baseScale);
+  if (rawArea <= MAX_CANVAS_PIXELS) return baseScale;
+  return baseScale * Math.sqrt(MAX_CANVAS_PIXELS / rawArea);
 }
 
 function constrainShapeEndpoint(
@@ -133,6 +148,7 @@ interface PdfPageViewProps {
   marginPt: number;
   showMarginGuides: boolean;
   zoom: number;
+  theme: ThemeMode;
   isVisible: boolean;
   toolMode: ToolMode;
   highlightColor: string;
@@ -189,6 +205,7 @@ export const PdfPageView = memo(function PdfPageView({
   marginPt,
   showMarginGuides,
   zoom,
+  theme,
   isVisible,
   toolMode,
   highlightColor,
@@ -426,14 +443,13 @@ export const PdfPageView = memo(function PdfPageView({
         onPageIntrinsicSizeRef.current?.(pageNumber, unscaled.width, unscaled.height);
       }
 
-      const safeDpr = computeSafeCanvasDpr(unscaled.width * zoom, unscaled.height * zoom);
-      const renderViewport = page.getViewport({ scale: zoom * safeDpr });
+      const safeDpr = computePdfCanvasDpr(unscaled.width * zoom, unscaled.height * zoom);
       const textViewport = page.getViewport({ scale: zoom });
 
       // Offscreen rasterization eliminates zoom-settle white flicker
       const offscreen = document.createElement('canvas');
-      offscreen.width = Math.max(1, Math.floor(renderViewport.width));
-      offscreen.height = Math.max(1, Math.floor(renderViewport.height));
+      offscreen.width = Math.max(1, Math.round(textViewport.width * safeDpr));
+      offscreen.height = Math.max(1, Math.round(textViewport.height * safeDpr));
       const offCtx = offscreen.getContext('2d', { alpha: false });
       if (!offCtx) {
         offscreen.width = 0;
@@ -447,7 +463,8 @@ export const PdfPageView = memo(function PdfPageView({
       // AnnotationMode.DISABLE suppresses baked-in /Annots so interactive SVG/HTML overlays never double-render
       renderTask = page.render({
         canvasContext: offCtx,
-        viewport: renderViewport,
+        viewport: textViewport,
+        transform: safeDpr !== 1 ? [safeDpr, 0, 0, safeDpr, 0, 0] : undefined,
         annotationMode: AnnotationMode.DISABLE,
       });
 
@@ -1332,6 +1349,7 @@ export const PdfPageView = memo(function PdfPageView({
               pageWidthPt={widthPt}
               marginPt={marginPt}
               zoom={zoom}
+              theme={theme}
               isSelected={t.id === selectedTextId}
               interactive={toolMode === 'select' || toolMode === 'text'}
               onSelect={(id) => onSelectText(id)}

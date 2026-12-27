@@ -44,12 +44,20 @@ export interface CenteredFocalScrollInput {
   oldZoom: number;
   newZoom: number;
   pageWidthPt: number;
+  oldPadLeft?: number;
   padLeft: number;
   padTop: number;
   gap: number;
   oldRelTops: Float64Array;
   oldHeights: Float64Array;
   pageHeightsPt: number[];
+}
+
+export interface ZoomPreviewTransform {
+  scale: number;
+  tx: number;
+  ty: number;
+  targetScroll: FocalScrollOutput;
 }
 
 /**
@@ -106,9 +114,10 @@ export function computeCenteredPageFocalScroll(input: CenteredFocalScrollInput):
   const ratio = newZoom / oldZoom;
 
   // Horizontal centered-page anchor
+  const effectiveOldPadLeft = input.oldPadLeft ?? padLeft;
   const oldPageW = Math.max(1, Math.round(pageWidthPt * oldZoom));
   const newPageW = Math.max(1, Math.round(pageWidthPt * newZoom));
-  const oldPageLeft = Math.max(padLeft, (viewportWidth - oldPageW) / 2);
+  const oldPageLeft = Math.max(effectiveOldPadLeft, (viewportWidth - oldPageW) / 2);
   const newPageLeft = Math.max(padLeft, (viewportWidth - newPageW) / 2);
 
   const pageLocalX = scrollLeft + cursorX - oldPageLeft;
@@ -154,6 +163,74 @@ export function computeCenteredPageFocalScroll(input: CenteredFocalScrollInput):
     scrollLeft: nextScrollLeft,
     scrollTop: nextScrollTop,
   };
+}
+
+/**
+ * Computes the compositor transform (`translate3d(tx, ty, 0) scale(scale)` with `transformOrigin: 0 0`)
+ * that positions the scaled `.pdf-pages-stage` identically to where the settled layout will land
+ * after `onZoomChange` commits `targetScroll`, eliminating any 1-frame snap or rightward drift.
+ */
+export function computeZoomPreviewTransform(
+  input: CenteredFocalScrollInput & { targetScroll?: FocalScrollOutput }
+): ZoomPreviewTransform {
+  const {
+    scrollLeft,
+    scrollTop,
+    cursorY,
+    viewportWidth,
+    oldZoom,
+    newZoom,
+    pageWidthPt,
+    padLeft,
+    padTop,
+    gap,
+    oldRelTops,
+    oldHeights,
+    pageHeightsPt,
+  } = input;
+
+  const targetScroll = input.targetScroll ?? computeCenteredPageFocalScroll(input);
+  if (oldZoom <= 0 || newZoom <= 0) {
+    return { scale: 1, tx: 0, ty: 0, targetScroll };
+  }
+
+  const ratio = newZoom / oldZoom;
+  const effectiveOldPadLeft = input.oldPadLeft ?? padLeft;
+  const oldPageW = Math.max(1, Math.round(pageWidthPt * oldZoom));
+  const newPageW = Math.max(1, Math.round(pageWidthPt * newZoom));
+  const oldPageLeft = Math.max(effectiveOldPadLeft, (viewportWidth - oldPageW) / 2);
+  const newPageLeft = Math.max(padLeft, (viewportWidth - newPageW) / 2);
+
+  const tx = (newPageLeft - targetScroll.scrollLeft) - (oldPageLeft * ratio - scrollLeft);
+
+  const count = oldRelTops.length;
+  let ty: number;
+  if (count === 0 || pageHeightsPt.length === 0) {
+    ty = (scrollTop + cursorY) * (1 - ratio);
+  } else {
+    const oldStageY = scrollTop + cursorY;
+    let lo = 0;
+    let hi = count - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (padTop + oldRelTops[mid] + oldHeights[mid] + gap * 0.5 < oldStageY) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const idx = Math.max(0, Math.min(count - 1, lo));
+    const oldPageTop = padTop + oldRelTops[idx];
+    let newRelTop = 0;
+    for (let k = 0; k < idx; k++) {
+      const h = Math.max(1, Math.round((pageHeightsPt[k] ?? 792) * newZoom));
+      newRelTop += h + gap;
+    }
+    const newPageTop = padTop + newRelTop;
+    ty = (newPageTop - targetScroll.scrollTop) - (oldPageTop * ratio - scrollTop);
+  }
+
+  return { scale: ratio, tx, ty, targetScroll };
 }
 
 /**

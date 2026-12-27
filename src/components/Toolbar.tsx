@@ -12,6 +12,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
   MoreHorizontal,
   MousePointer2,
   PanelLeft,
@@ -21,6 +22,7 @@ import {
   SaveAll,
   Square,
   StickyNote,
+  Sun,
   Type,
   Underline,
   Undo2,
@@ -40,6 +42,7 @@ import {
   type ShapeStyleConfig,
   type TextFontFamily,
   type TextStyleConfig,
+  type ThemeMode,
   type ToolbarPosition,
   type ToolMode,
 } from '../types/annotations';
@@ -54,6 +57,7 @@ interface ToolbarProps {
   zoom: number;
   isFitWidth: boolean;
   toolbarPosition: ToolbarPosition;
+  theme: ThemeMode;
   sideMarginsExpanded: boolean;
   sidebarOpen: boolean;
   toolMode: ToolMode;
@@ -74,6 +78,7 @@ interface ToolbarProps {
   onSaveAs: () => void;
   onToggleAutosave: () => void;
   onToolbarPositionChange: (pos: ToolbarPosition) => void;
+  onThemeChange: (theme: ThemeMode) => void;
   onToggleSideMargins: () => void;
   onToggleSidebar: () => void;
   onJumpToPage: (pageNumber: number) => void;
@@ -125,6 +130,7 @@ export function Toolbar({
   zoom,
   isFitWidth,
   toolbarPosition,
+  theme,
   sideMarginsExpanded,
   sidebarOpen,
   toolMode,
@@ -145,6 +151,7 @@ export function Toolbar({
   onSaveAs,
   onToggleAutosave,
   onToolbarPositionChange,
+  onThemeChange,
   onToggleSideMargins,
   onToggleSidebar,
   onJumpToPage,
@@ -1095,6 +1102,17 @@ export function Toolbar({
           </>
         )}
 
+        {/* Quick Light / Dark theme toggle */}
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
+        >
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+        </button>
+
         {/* More / Settings Menu (Autosave status, Save As, Top vs Bottom Floating Dock) */}
         <div className="tool-split" ref={menuFlyoutRef}>
           <button
@@ -1179,6 +1197,26 @@ export function Toolbar({
                     onClick={onToggleSideMargins}
                   >
                     {sideMarginsExpanded ? 'On' : 'Auto'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flyout-section">
+                <div className="flyout-label">Appearance</div>
+                <div className="eraser-mode-row">
+                  <button
+                    type="button"
+                    className={`eraser-mode-btn ${theme === 'dark' ? 'active' : ''}`}
+                    onClick={() => onThemeChange('dark')}
+                  >
+                    Dark
+                  </button>
+                  <button
+                    type="button"
+                    className={`eraser-mode-btn ${theme === 'light' ? 'active' : ''}`}
+                    onClick={() => onThemeChange('light')}
+                  >
+                    Light
                   </button>
                 </div>
               </div>

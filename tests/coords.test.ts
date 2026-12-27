@@ -5,6 +5,7 @@ import {
   clampZoom,
   computeCenteredPageFocalScroll,
   computeFocalScroll,
+  computeZoomPreviewTransform,
   mergeLineRects,
   pdfQuadToScreenRect,
   pdfToScreen,
@@ -191,5 +192,68 @@ describe('coords', () => {
 
     expect(pointInScreenRect(80, 160, rect)).toBe(true);
     expect(pointInScreenRect(20, 160, rect)).toBe(false);
+  });
+
+  it('handles distinct oldPadLeft vs padLeft and matches zoom preview transform to settled layout', () => {
+    const pageWidthPt = 612;
+    const oldZoom = 1.0;
+    const newZoom = 2.0;
+    const viewportWidth = 1000;
+    const oldPadLeft = 284; // expanded margin at 1.0x
+    const padLeft = 544; // expanded margin at 2.0x
+    const padTop = 20;
+    const gap = 16;
+    const oldRelTops = new Float64Array([0, 808]);
+    const oldHeights = new Float64Array([792, 792]);
+    const pageHeightsPt = [792, 792];
+    const scrollLeft = 40;
+    const scrollTop = 300;
+    const cursorX = viewportWidth / 2;
+    const cursorY = 350;
+
+    const input = {
+      scrollLeft,
+      scrollTop,
+      cursorX,
+      cursorY,
+      viewportWidth,
+      oldZoom,
+      newZoom,
+      pageWidthPt,
+      oldPadLeft,
+      padLeft,
+      padTop,
+      gap,
+      oldRelTops,
+      oldHeights,
+      pageHeightsPt,
+    };
+
+    const preview = computeZoomPreviewTransform(input);
+    const oldPageLeft = Math.max(oldPadLeft, (viewportWidth - Math.round(pageWidthPt * oldZoom)) / 2);
+    const newPageLeft = Math.max(padLeft, (viewportWidth - Math.round(pageWidthPt * newZoom)) / 2);
+    const previewPageScreenX = -scrollLeft + preview.tx + oldPageLeft * preview.scale;
+    const settledPageScreenX = newPageLeft - preview.targetScroll.scrollLeft;
+    expect(previewPageScreenX).toBeCloseTo(settledPageScreenX, 1);
+
+    const previewPageScreenY = -scrollTop + preview.ty + padTop * preview.scale;
+    const settledPageScreenY = padTop - preview.targetScroll.scrollTop;
+    expect(previewPageScreenY).toBeCloseTo(settledPageScreenY, 1);
+
+    // Fits inside viewport case (no horizontal drift)
+    const fitInput = {
+      ...input,
+      oldZoom: 0.7,
+      newZoom: 1.0,
+      oldPadLeft: 24,
+      padLeft: 24,
+      scrollLeft: 0,
+      scrollTop: 0,
+    };
+    const fitPreview = computeZoomPreviewTransform(fitInput);
+    expect(fitPreview.targetScroll.scrollLeft).toBe(0);
+    const fitOldLeft = Math.max(24, (viewportWidth - Math.round(pageWidthPt * 0.7)) / 2);
+    const fitNewLeft = Math.max(24, (viewportWidth - Math.round(pageWidthPt * 1.0)) / 2);
+    expect(fitPreview.tx + fitOldLeft * fitPreview.scale).toBeCloseTo(fitNewLeft, 1);
   });
 });

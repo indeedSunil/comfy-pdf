@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
 interface ConfirmExitDialogProps {
-  mode: 'tab' | 'window';
+  mode: 'tab' | 'close-tab' | 'window';
   fileNames: string[];
   isSaving: boolean;
   onSaveAndExit: () => void;
@@ -30,7 +30,13 @@ export function ConfirmExitDialog({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isSaving, onCancel]);
 
-  const title = mode === 'window' ? 'Exit with unsaved changes?' : 'Close unsaved PDF?';
+  const isSavedClose = mode === 'close-tab';
+  const title =
+    mode === 'window'
+      ? 'Exit with unsaved changes?'
+      : isSavedClose
+        ? 'Close tab?'
+        : 'Close unsaved PDF?';
   const primaryLabel = isSaving
     ? 'Saving…'
     : mode === 'window'
@@ -65,9 +71,11 @@ export function ConfirmExitDialog({
         </div>
 
         <p className="confirm-dialog-body">
-          {singleName
-            ? `"${singleName}" has unsaved changes. Do you want to save before closing?`
-            : `${fileNames.length} open PDFs have unsaved changes. Do you want to save them before exiting?`}
+          {isSavedClose
+            ? `Close "${singleName}"?`
+            : singleName
+              ? `"${singleName}" has unsaved changes. Do you want to save before closing?`
+              : `${fileNames.length} open PDFs have unsaved changes. Do you want to save them before exiting?`}
         </p>
 
         {fileNames.length > 1 && (
@@ -87,23 +95,37 @@ export function ConfirmExitDialog({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            className="icon-btn danger"
-            disabled={isSaving}
-            onClick={onDiscardAndExit}
-          >
-            Don&apos;t Save
-          </button>
-          <button
-            type="button"
-            className="icon-btn primary"
-            disabled={isSaving}
-            autoFocus
-            onClick={onSaveAndExit}
-          >
-            {primaryLabel}
-          </button>
+          {isSavedClose ? (
+            <button
+              type="button"
+              className="icon-btn primary"
+              disabled={isSaving}
+              autoFocus
+              onClick={onDiscardAndExit}
+            >
+              Close Tab
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="icon-btn danger"
+                disabled={isSaving}
+                onClick={onDiscardAndExit}
+              >
+                Don&apos;t Save
+              </button>
+              <button
+                type="button"
+                className="icon-btn primary"
+                disabled={isSaving}
+                autoFocus
+                onClick={onSaveAndExit}
+              >
+                {primaryLabel}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

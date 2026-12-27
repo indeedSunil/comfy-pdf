@@ -12,6 +12,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   clampZoom,
   computeCenteredPageFocalScroll,
+  computeZoomPreviewTransform,
   mergeLineRects,
   screenRectToPdfQuad,
   screenToPdf,
@@ -35,6 +36,7 @@ import {
   type ShapeStyleConfig,
   type TextAnnotation,
   type TextStyleConfig,
+  type ThemeMode,
   type ToolMode,
 } from '../types/annotations';
 import { PdfPageView } from './PdfPageView';
@@ -50,6 +52,7 @@ interface PdfViewportProps {
   pdfDoc: PDFDocumentProxy;
   pageSizes: PageSizePt[];
   zoom: number;
+  theme: ThemeMode;
   sideMarginsExpanded: boolean;
   initialScroll: { scrollLeft: number; scrollTop: number };
   toolMode: ToolMode;
@@ -151,6 +154,7 @@ export function PdfViewport({
   pdfDoc,
   pageSizes,
   zoom,
+  theme,
   sideMarginsExpanded,
   initialScroll,
   toolMode,
@@ -217,19 +221,27 @@ export function PdfViewport({
   const [openNoteId, setOpenNoteId] = useState<string | null>(null);
   const pendingSelectionRef = useRef<PendingSelectionPayload | null>(null);
 
-  const [previewTransform, setPreviewTransform] = useState<{
-    scale: number;
-    originX: number;
-    originY: number;
-  } | null>(null);
-
   const committedZoomRef = useRef(zoom);
   committedZoomRef.current = zoom;
 
   const liveZoomRef = useRef(zoom);
   const zoomTimeoutRef = useRef<number | null>(null);
+  const zoomPreviewRafRef = useRef<number | null>(null);
+  const pendingPreviewStyleRef = useRef<{ scale: number; tx: number; ty: number } | null>(null);
   const pendingScrollRef = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
   const lastCursorRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const clearStagePreviewTransform = useCallback(() => {
+    if (zoomPreviewRafRef.current !== null) {
+      cancelAnimationFrame(zoomPreviewRafRef.current);
+      zoomPreviewRafRef.current = null;
+    }
+    pendingPreviewStyleRef.current = null;
+    const stage = stageRef.current;
+    if (stage) {
+      stage.style.transform = '';
+      stage.style.transformOrigin = '';
+    }
+  }, []);
 
   const initialScrollRef = useRef(initialScroll);
   initialScrollRef.current = initialScroll;
@@ -329,7 +341,7 @@ export function PdfViewport({
       window.clearTimeout(zoomTimeoutRef.current);
       zoomTimeoutRef.current = null;
     }
-    setPreviewTransform(null);
+    clearStagePreviewTransform();
     setPopover(null);
     setSelectedTextId(null);
     setSelectedShapeId(null);
@@ -342,7 +354,7 @@ export function PdfViewport({
       el.scrollLeft = initialScrollRef.current.scrollLeft;
       el.scrollTop = initialScrollRef.current.scrollTop;
     }
-  }, [tabKey]);
+  }, [tabKey, clearStagePreviewTransform]);
 
   useEffect(() => {
     if (toolMode !== 'select') {
@@ -434,6 +446,12 @@ export function PdfViewport({
 
   const pageLayoutRef = useRef(pageLayout);
   pageLayoutRef.current = pageLayout;
+  const prevZoomStateRef = useRef<{
+    tabKey: string;
+    zoom: number;
+    padLeft: number;
+    layout: typeof pageLayout;
+  } | null>(null);
 
   const computeRangeForScroll = useCallback(
     (scrollTop: number, clientHeight: number): VirtualWindowRange => {
@@ -544,13 +562,50 @@ export function PdfViewport({
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    // Clear the live GPU preview transform atomically with the scroll commit so there is zero 1-frame snap
+    clearStagePreviewTransform();
+    const currentPadLeft = expandStagePaddingRef.current
+      ? Math.max(24, Math.round(SIDE_MARGIN_PT * zoom) + 24)
+      : 24;
     if (pendingScrollRef.current) {
       el.scrollLeft = pendingScrollRef.current.scrollLeft;
       el.scrollTop = pendingScrollRef.current.scrollTop;
       pendingScrollRef.current = null;
+    } else if (
+      prevZoomStateRef.current &&
+      prevZoomStateRef.current.tabKey === tabKey &&
+      Math.abs(prevZoomStateRef.current.zoom - zoom) > 0.0005
+    ) {
+      const prev = prevZoomStateRef.current;
+      const sizes = pageSizesRef.current;
+      const centered = computeCenteredPageFocalScroll({
+        scrollLeft: el.scrollLeft,
+        scrollTop: el.scrollTop,
+        cursorX: el.clientWidth / 2,
+        cursorY: el.clientHeight / 2,
+        viewportWidth: el.clientWidth,
+        oldZoom: prev.zoom,
+        newZoom: zoom,
+        pageWidthPt: prev.layout.maxWidthPx / Math.max(0.01, prev.zoom),
+        oldPadLeft: prev.padLeft,
+        padLeft: currentPadLeft,
+        padTop: prev.layout.padTop,
+        gap: prev.layout.gap,
+        oldRelTops: prev.layout.relTops,
+        oldHeights: prev.layout.heights,
+        pageHeightsPt: sizes.map((p) => p.heightPt),
+      });
+      el.scrollLeft = centered.scrollLeft;
+      el.scrollTop = centered.scrollTop;
     }
+    prevZoomStateRef.current = {
+      tabKey,
+      zoom,
+      padLeft: currentPadLeft,
+      layout: pageLayout,
+    };
     syncVirtualWindow(el.scrollTop, el.clientHeight);
-  }, [zoom, tabKey, pageLayout, syncVirtualWindow]);
+  }, [zoom, tabKey, pageLayout, syncVirtualWindow, clearStagePreviewTransform]);
 
   useEffect(() => {
     if (!jumpRequest || jumpRequest.tabId !== tabKey) return;
@@ -639,20 +694,64 @@ export function PdfViewport({
       setPopover(null);
 
       const rect = root.getBoundingClientRect();
-      const cursorX = e.clientX - rect.left;
+      // Always anchor horizontally at the viewport center so zooming never drifts left or right
+      const anchorX = root.clientWidth / 2;
       const cursorY = e.clientY - rect.top;
-      lastCursorRef.current = { x: cursorX, y: cursorY };
+      lastCursorRef.current = { x: anchorX, y: cursorY };
 
-      const baseZoom = committedZoomRef.current;
-      const nextLive = clampZoom(liveZoomRef.current * Math.exp(-e.deltaY * 0.0025));
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+      const clampedDelta = Math.max(-140, Math.min(140, rawDelta));
+
+      const oldZoom = committedZoomRef.current;
+      const nextLive = clampZoom(liveZoomRef.current * Math.exp(-clampedDelta * 0.0018));
       liveZoomRef.current = nextLive;
 
-      const ratio = nextLive / baseZoom;
-      setPreviewTransform({
-        scale: ratio,
-        originX: root.scrollLeft + cursorX,
-        originY: root.scrollTop + cursorY,
+      const layout = pageLayoutRef.current;
+      const sizes = pageSizesRef.current;
+      const oldPadLeft = expandStagePaddingRef.current
+        ? Math.max(24, Math.round(SIDE_MARGIN_PT * oldZoom) + 24)
+        : 24;
+      const newPadLeft = expandStagePaddingRef.current
+        ? Math.max(24, Math.round(SIDE_MARGIN_PT * nextLive) + 24)
+        : 24;
+      const pageWidthPt = layout.maxWidthPx / Math.max(0.01, oldZoom);
+      const heightsPt = sizes.map((p) => p.heightPt);
+
+      const preview = computeZoomPreviewTransform({
+        scrollLeft: root.scrollLeft,
+        scrollTop: root.scrollTop,
+        cursorX: anchorX,
+        cursorY,
+        viewportWidth: root.clientWidth,
+        oldZoom,
+        newZoom: nextLive,
+        pageWidthPt,
+        oldPadLeft,
+        padLeft: newPadLeft,
+        padTop: layout.padTop,
+        gap: layout.gap,
+        oldRelTops: layout.relTops,
+        oldHeights: layout.heights,
+        pageHeightsPt: heightsPt,
       });
+
+      pendingPreviewStyleRef.current = {
+        scale: preview.scale,
+        tx: preview.tx,
+        ty: preview.ty,
+      };
+      if (zoomPreviewRafRef.current === null) {
+        zoomPreviewRafRef.current = requestAnimationFrame(() => {
+          zoomPreviewRafRef.current = null;
+          const style = pendingPreviewStyleRef.current;
+          const stage = stageRef.current;
+          if (style && stage) {
+            stage.style.transformOrigin = '0 0';
+            stage.style.transform = `translate3d(${style.tx.toFixed(2)}px, ${style.ty.toFixed(2)}px, 0) scale(${style.scale.toFixed(5)})`;
+          }
+        });
+      }
 
       if (zoomTimeoutRef.current !== null) {
         window.clearTimeout(zoomTimeoutRef.current);
@@ -660,16 +759,21 @@ export function PdfViewport({
 
       zoomTimeoutRef.current = window.setTimeout(() => {
         zoomTimeoutRef.current = null;
-        const oldZoom = committedZoomRef.current;
+        const baseZoom = committedZoomRef.current;
         const finalZoom = Number(liveZoomRef.current.toFixed(3));
+        if (Math.abs(finalZoom - baseZoom) < 0.0005) {
+          clearStagePreviewTransform();
+          return;
+        }
         const { x, y } = lastCursorRef.current;
-        const layout = pageLayoutRef.current;
-        const sizes = pageSizesRef.current;
-        const newPadLeft = expandStagePaddingRef.current
+        const commitLayout = pageLayoutRef.current;
+        const commitSizes = pageSizesRef.current;
+        const commitOldPadLeft = expandStagePaddingRef.current
+          ? Math.max(24, Math.round(SIDE_MARGIN_PT * baseZoom) + 24)
+          : 24;
+        const commitNewPadLeft = expandStagePaddingRef.current
           ? Math.max(24, Math.round(SIDE_MARGIN_PT * finalZoom) + 24)
           : 24;
-        const samplePageWidthPt = sizes[0]?.widthPt ?? 612;
-        const heightsPt = sizes.map((p) => p.heightPt);
 
         pendingScrollRef.current = computeCenteredPageFocalScroll({
           scrollLeft: root.scrollLeft,
@@ -677,19 +781,19 @@ export function PdfViewport({
           cursorX: x,
           cursorY: y,
           viewportWidth: root.clientWidth,
-          oldZoom,
+          oldZoom: baseZoom,
           newZoom: finalZoom,
-          pageWidthPt: samplePageWidthPt,
-          padLeft: newPadLeft,
-          padTop: layout.padTop,
-          gap: layout.gap,
-          oldRelTops: layout.relTops,
-          oldHeights: layout.heights,
-          pageHeightsPt: heightsPt,
+          pageWidthPt: commitLayout.maxWidthPx / Math.max(0.01, baseZoom),
+          oldPadLeft: commitOldPadLeft,
+          padLeft: commitNewPadLeft,
+          padTop: commitLayout.padTop,
+          gap: commitLayout.gap,
+          oldRelTops: commitLayout.relTops,
+          oldHeights: commitLayout.heights,
+          pageHeightsPt: commitSizes.map((p) => p.heightPt),
         });
-        setPreviewTransform(null);
         onZoomChange(finalZoom);
-      }, 140);
+      }, 120);
     };
 
     root.addEventListener('wheel', handleWheel, { passive: false });
@@ -698,8 +802,9 @@ export function PdfViewport({
       if (zoomTimeoutRef.current !== null) {
         window.clearTimeout(zoomTimeoutRef.current);
       }
+      clearStagePreviewTransform();
     };
-  }, [onZoomChange]);
+  }, [onZoomChange, clearStagePreviewTransform]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -975,20 +1080,14 @@ export function PdfViewport({
       <div
         ref={stageRef}
         className="pdf-pages-stage"
-        style={{
-          ...(expandStagePadding
+        style={
+          expandStagePadding
             ? {
                 paddingLeft: `${Math.max(24, marginPx + 24)}px`,
                 paddingRight: `${Math.max(24, marginPx + 24)}px`,
               }
-            : {}),
-          ...(previewTransform
-            ? {
-                transform: `scale(${previewTransform.scale})`,
-                transformOrigin: `${previewTransform.originX}px ${previewTransform.originY}px`,
-              }
-            : {}),
-        }}
+            : undefined
+        }
       >
         {clampedMountStart > 0 && (
           <div
@@ -1015,6 +1114,7 @@ export function PdfViewport({
               marginPt={SIDE_MARGIN_PT}
               showMarginGuides={expandStagePadding}
               zoom={zoom}
+              theme={theme}
               isVisible={isPageVisible}
               toolMode={toolMode}
               highlightColor={highlightColor}

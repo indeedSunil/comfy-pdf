@@ -70,6 +70,7 @@ import {
   type ShapeStyleConfig,
   type TextAnnotation,
   type TextStyleConfig,
+  type ThemeMode,
   type ToolbarPosition,
   type ToolMode,
 } from './types/annotations';
@@ -111,6 +112,7 @@ interface TabRuntime {
 
 type ExitPromptState =
   | { mode: 'tab'; tabId: string; fileNames: string[] }
+  | { mode: 'close-tab'; tabId: string; fileNames: string[] }
   | { mode: 'window'; fileNames: string[] };
 
 function isTabUnsaved(tab: PdfTabState): boolean {
@@ -143,12 +145,13 @@ export default function App() {
   >(null);
   const recentDropRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
 
-  // Global app-chrome preferences (dock layout & autosave toggle)
+  // Global app-chrome preferences (dock layout, theme & autosave toggle)
   const [initialPrefs] = useState(loadPreferences);
   const [autosaveEnabled, setAutosaveEnabled] = useState<boolean>(initialPrefs.autosaveEnabled);
   const [toolbarPosition, setToolbarPosition] = useState<ToolbarPosition>(
     initialPrefs.toolbarPosition
   );
+  const [theme, setTheme] = useState<ThemeMode>(initialPrefs.theme);
   // Active interaction mode always starts in Select/Scroll rather than getting stuck on a tool
   const [toolMode, setToolMode] = useState<ToolMode>('select');
 
@@ -166,12 +169,17 @@ export default function App() {
   }, [spoilerCovers, spoilersGlobalHidden]);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
     savePreferences({
       ...getDefaultPreferences(),
       autosaveEnabled,
       toolbarPosition,
+      theme,
     });
-  }, [autosaveEnabled, toolbarPosition]);
+  }, [autosaveEnabled, toolbarPosition, theme]);
 
   // Synchronous per-tab state & runtime maps (never overwritten in render body)
   const tabsRef = useRef<Map<string, PdfTabState>>(new Map());
@@ -1448,21 +1456,33 @@ export default function App() {
     [clearTabAutosaveTimer, persistTabSettingsNow, syncDirtyFlagToHost]
   );
 
+  const exitPromptRef = useRef<ExitPromptState | null>(null);
+  exitPromptRef.current = exitPrompt;
+
   const handleCloseTab = useCallback(
-    (tabId: string) => {
+    (tabId: string, requireConfirm = false) => {
       const tab = tabsRef.current.get(tabId);
       if (!tab) return;
 
-      if (!isTabUnsaved(tab)) {
-        finalizeCloseTab(tabId);
+      if (isTabUnsaved(tab)) {
+        setExitPrompt({
+          mode: 'tab',
+          tabId,
+          fileNames: [tab.docHandle.fileName],
+        });
         return;
       }
 
-      setExitPrompt({
-        mode: 'tab',
-        tabId,
-        fileNames: [tab.docHandle.fileName],
-      });
+      if (requireConfirm) {
+        setExitPrompt({
+          mode: 'close-tab',
+          tabId,
+          fileNames: [tab.docHandle.fileName],
+        });
+        return;
+      }
+
+      finalizeCloseTab(tabId);
     },
     [finalizeCloseTab]
   );
@@ -1521,7 +1541,7 @@ export default function App() {
     const closingMode = exitPrompt;
     setExitPrompt(null);
 
-    if (closingMode.mode === 'tab') {
+    if (closingMode.mode === 'tab' || closingMode.mode === 'close-tab') {
       finalizeCloseTab(closingMode.tabId);
       return;
     }
@@ -1853,9 +1873,9 @@ export default function App() {
         e.preventDefault();
         void handleOpen();
       } else if (key === 'w') {
-        if (activeTabIdRef.current) {
+        if (activeTabIdRef.current && !exitPromptRef.current) {
           e.preventDefault();
-          void handleCloseTab(activeTabIdRef.current);
+          void handleCloseTab(activeTabIdRef.current, true);
         }
       } else if (key === 'tab') {
         const list = Array.from(tabsRef.current.values());
@@ -1980,6 +2000,7 @@ export default function App() {
           zoom={activeTab?.zoom ?? 1.2}
           isFitWidth={Boolean(activeTab && activeTab.preFitZoom !== null)}
           toolbarPosition={toolbarPosition}
+          theme={theme}
           sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
           sidebarOpen={activeDocSettings.sidebarOpen}
           toolMode={toolMode}
@@ -2002,6 +2023,7 @@ export default function App() {
           onSaveAs={() => void handleSaveAs()}
           onToggleAutosave={() => setAutosaveEnabled((prev) => !prev)}
           onToolbarPositionChange={handleToolbarPositionChange}
+          onThemeChange={setTheme}
           onToggleSideMargins={handleToggleSideMargins}
           onToggleSidebar={handleToggleSidebar}
           onJumpToPage={handleJumpToPage}
@@ -2081,6 +2103,7 @@ export default function App() {
             pdfDoc={activeTab.pdfDoc}
             pageSizes={activeTab.pageSizes}
             zoom={activeTab.zoom}
+            theme={theme}
             sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
             initialScroll={{
               scrollLeft: activeTab.scrollLeft,

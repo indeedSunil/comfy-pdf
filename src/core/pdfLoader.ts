@@ -1,8 +1,26 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { isTauriRuntime } from './fileAdapter';
 
 const dedicatedWorkers = new WeakMap<PDFDocumentProxy, pdfjsLib.PDFWorker>();
+
+/**
+ * Linux WebKit2GTK/Skia can drop PUA-mapped ligatures, oldstyle figures, and small caps
+ * inside PDF.js dynamically injected `FontFace` subsets to `.notdef` tofu boxes (`☒`).
+ * Enabling vector font paths compiles exact Bezier `Path2D` glyph outlines directly from
+ * the embedded TrueType/CFF programs while keeping `TextLayer` selection untouched.
+ */
+export function shouldUseVectorFontPaths(): boolean {
+  if (isTauriRuntime()) return true;
+  if (typeof navigator !== 'undefined') {
+    const ua = navigator.userAgent;
+    if (/AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface PageSizePt {
   pageNumber: number;
@@ -48,10 +66,31 @@ export async function loadPdfDocument(
     dedicatedWorker = pdfjsLib.PDFWorker.fromPort({ port: rawPort });
   }
 
+  const preferVectorFonts = shouldUseVectorFontPaths();
+  let cMapUrl: string | undefined;
+  let standardFontDataUrl: string | undefined;
+  if (
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    window.location.href &&
+    !window.location.href.startsWith('about:')
+  ) {
+    try {
+      cMapUrl = new URL('./pdfjs/cmaps/', window.location.href).href;
+      standardFontDataUrl = new URL('./pdfjs/standard_fonts/', window.location.href).href;
+    } catch {
+      // Ignore invalid base URLs in non-browser contexts
+    }
+  }
+
   const loadingTask = pdfjsLib.getDocument({
     data: pdfBytes.slice(),
     ...(dedicatedWorker ? { worker: dedicatedWorker } : {}),
-    useSystemFonts: true,
+    // CRITICAL: pdf.js asserts !disableFontFace whenever loadSystemFont runs, so keep these mutually exclusive
+    disableFontFace: preferVectorFonts,
+    useSystemFonts: !preferVectorFonts,
+    ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
+    ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
     isEvalSupported: false,
     // Prevent WebKit2GTK worker OffscreenCanvas/ImageDecoder crashes and bound giant embedded scans
     isOffscreenCanvasSupported: false,

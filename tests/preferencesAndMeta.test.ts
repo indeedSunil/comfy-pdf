@@ -19,6 +19,7 @@ import {
   loadPreferences,
   MAX_DOCUMENT_SETTINGS_ENTRIES,
   PREFERENCES_STORAGE_KEY,
+  resolveMarginTextColor,
   saveDocumentSettings,
   savePreferences,
   type DocumentSettings,
@@ -64,6 +65,7 @@ describe('preferences persistence & validation', () => {
       noteColor: '#FBCFE8',
       autosaveEnabled: false,
       toolbarPosition: 'bottom',
+      theme: 'light',
       sideMarginsExpanded: true,
       sidebarOpen: true,
       sidebarTab: 'info',
@@ -94,6 +96,7 @@ describe('preferences persistence & validation', () => {
         inkColor: 'not-a-color',
         inkWidth: -99,
         eraserSize: 9999,
+        theme: 'sepia',
         shapeStyle: { kind: 'line', strokeWidth: 0 },
       })
     );
@@ -103,6 +106,7 @@ describe('preferences persistence & validation', () => {
     expect(loaded.inkColor).toBe(defaults.inkColor);
     expect(loaded.inkWidth).toBe(defaults.inkWidth);
     expect(loaded.eraserSize).toBe(defaults.eraserSize);
+    expect(loaded.theme).toBe('dark');
     expect(loaded.shapeStyle.kind).toBe('line');
     expect(loaded.shapeStyle.strokeWidth).toBe(2.5);
   });
@@ -198,6 +202,21 @@ describe('per-PDF document settings persistence', () => {
     expect(
       loadDocumentSettings(`path:/doc-${MAX_DOCUMENT_SETTINGS_ENTRIES + 5}.pdf`, store)?.currentPage
     ).toBe(MAX_DOCUMENT_SETTINGS_ENTRIES + 5);
+  });
+
+  it('adapts monochrome margin text colors cleanly for dark and light modes', () => {
+    expect(resolveMarginTextColor('#000000', 'dark')).toBe('#F1F3F5');
+    expect(resolveMarginTextColor('#1A1A1A', 'dark')).toBe('#F1F3F5');
+    expect(resolveMarginTextColor('#1A1A1A', 'light')).toBe('#1A1A1A');
+
+    expect(resolveMarginTextColor('#FFFFFF', 'light')).toBe('#1A1A1A');
+    expect(resolveMarginTextColor('#F8FAFC', 'light')).toBe('#1A1A1A');
+    expect(resolveMarginTextColor('#F8FAFC', 'dark')).toBe('#F8FAFC');
+
+    expect(resolveMarginTextColor('#D92B2B', 'dark')).toBe('#D92B2B');
+    expect(resolveMarginTextColor('#D92B2B', 'light')).toBe('#D92B2B');
+    expect(resolveMarginTextColor('#4CC2FF', 'dark')).toBe('#4CC2FF');
+    expect(resolveMarginTextColor('#4CC2FF', 'light')).toBe('#4CC2FF');
   });
 });
 

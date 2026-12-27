@@ -7,6 +7,7 @@ import {
   type ShapeStyleConfig,
   type TextFontFamily,
   type TextStyleConfig,
+  type ThemeMode,
   type ToolbarPosition,
   type ToolMode,
 } from '../types/annotations';
@@ -31,6 +32,7 @@ export interface UserPreferences {
   noteColor: string;
   autosaveEnabled: boolean;
   toolbarPosition: ToolbarPosition;
+  theme: ThemeMode;
   sideMarginsExpanded: boolean;
   sidebarOpen: boolean;
   sidebarTab: SidebarTab;
@@ -244,6 +246,7 @@ export function getDefaultPreferences(): UserPreferences {
     noteColor: docDefaults.noteColor,
     autosaveEnabled: true,
     toolbarPosition: 'top',
+    theme: 'dark',
     sideMarginsExpanded: docDefaults.sideMarginsExpanded,
     sidebarOpen: docDefaults.sidebarOpen,
     sidebarTab: docDefaults.sidebarTab,
@@ -319,6 +322,8 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       parsed.toolbarPosition === 'bottom' || parsed.toolbarPosition === 'top'
         ? parsed.toolbarPosition
         : defaults.toolbarPosition;
+    const theme: ThemeMode =
+      parsed.theme === 'light' || parsed.theme === 'dark' ? parsed.theme : defaults.theme;
 
     return {
       toolMode,
@@ -332,6 +337,7 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       noteColor: doc.noteColor,
       autosaveEnabled,
       toolbarPosition,
+      theme,
       sideMarginsExpanded: doc.sideMarginsExpanded,
       sidebarOpen: doc.sidebarOpen,
       sidebarTab: doc.sidebarTab,
@@ -461,4 +467,22 @@ export function saveDocumentSettings(
   } catch {
     // Ignore quota or disabled-storage errors
   }
+}
+
+/**
+ * Automatically adapts dark/light monochrome text placed on the outer workspace margin
+ * gutters so black text reads cleanly on Dark Mode and white text reads cleanly on Light Mode,
+ * without altering the underlying annotation color saved inside the PDF.
+ */
+export function resolveMarginTextColor(hexColor: string, theme: ThemeMode): string {
+  const match = /^#([0-9a-fA-F]{6})$/.exec(hexColor);
+  if (!match) return hexColor;
+  const num = Number.parseInt(match[1], 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  if (theme === 'dark' && luminance < 0.28) return '#F1F3F5';
+  if (theme === 'light' && luminance > 0.78) return '#1A1A1A';
+  return hexColor;
 }

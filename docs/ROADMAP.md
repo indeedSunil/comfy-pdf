@@ -81,6 +81,14 @@
 - [x] Per-PDF persisted settings (`edgeflow.docSettings.v1`, LRU 200) storing zoom, page, scroll position, side margins, sidebar state, and tool styles independently per file
 - [x] Auto-return to `select` (scrollable) tool after placing a single Sticky Note or Shape
 
+## M6.10: Theme Modes, Sharp Text/Glyph Rendering, Centered Smooth Zoom & Ctrl+W Guard
+- [x] Bundled `pdfjs-dist` `cmaps/` & `standard_fonts/` (`vite.config.ts`) and enabled vector font paths on WebKit2GTK/Tauri (`disableFontFace: true`, `useSystemFonts: false`) to fix `☒` tofu ligature/figure boxes
+- [x] Minimum 2× PDF page supersampling (`computePdfCanvasDpr`, capped at 2.5× / 16.7M pixels) for razor-sharp text at 75%–125% zoom
+- [x] Smooth rAF DOM-level dead-center zoom preview (`computeZoomPreviewTransform`) with `oldPadLeft` support, atomic scroll commit, and `overflow-anchor: none`
+- [x] Full Dark & Light (`[data-theme='light']`) mode with toolbar toggle & `⋮` menu switch
+- [x] Transparent no-box side-margin text annotations with automatic monochrome contrast adaptation (`resolveMarginTextColor`)
+- [x] Confirmation dialog when closing even saved tabs via `Ctrl+W` (`ConfirmExitDialog` `mode: 'close-tab'`)
+
 ## M7: Browser MV3 Extension & Future Enhancements (Postponed)
 - [ ] Add `extension/` Manifest V3 bundle reusing `src/` + File System Access API
 - [ ] Add Ctrl+F text search highlight and sidebar page thumbnails

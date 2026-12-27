@@ -8,12 +8,14 @@ import {
 } from 'react';
 import { Bold, GripHorizontal, Italic, Trash2, Underline } from 'lucide-react';
 import { pdfToScreen } from '../core/coords';
+import { resolveMarginTextColor } from '../core/preferences';
 import {
   INK_COLORS,
   TEXT_FONT_SIZES,
   TEXT_FONT_STACKS,
   type TextAnnotation,
   type TextFontFamily,
+  type ThemeMode,
 } from '../types/annotations';
 
 interface TextAnnotBoxProps {
@@ -22,6 +24,7 @@ interface TextAnnotBoxProps {
   pageWidthPt: number;
   marginPt?: number;
   zoom: number;
+  theme: ThemeMode;
   isSelected: boolean;
   interactive: boolean;
   onSelect: (id: string) => void;
@@ -36,6 +39,7 @@ export function TextAnnotBox({
   pageWidthPt,
   marginPt = 0,
   zoom,
+  theme,
   isSelected,
   interactive,
   onSelect,
@@ -138,18 +142,20 @@ export function TextAnnotBox({
     }
   };
 
+  const isInMargin = annot.x < -1 || annot.x + annot.width > pageWidthPt + 1;
+  const displayColor = isInMargin ? resolveMarginTextColor(annot.color, theme) : annot.color;
+
   const textStyle = {
     fontFamily: TEXT_FONT_STACKS[annot.fontFamily],
     fontSize: `${annot.fontSize * zoom}px`,
     lineHeight: '1.32',
-    color: annot.color,
+    color: displayColor,
     fontWeight: annot.bold ? 700 : 400,
     fontStyle: annot.italic ? 'italic' : 'normal',
     textDecoration: annot.underline ? 'underline' : 'none',
   };
 
   const flipFormatBarBelow = topPx < 56;
-  const isInMargin = annot.x < -1 || annot.x + annot.width > pageWidthPt + 1;
 
   return (
     <div
