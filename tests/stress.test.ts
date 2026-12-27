@@ -1,9 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { atomicSavePdfInPlace, readPdfFile } from '../electron/fileService';
 import {
   applyPartialEraseToAnnotations,
   findErasedAnnotationIds,
@@ -15,6 +15,36 @@ import {
   writeAnnotationsToPdf,
 } from '../src/core/pdfSerializer';
 import type { Annotation, InkAnnotation } from '../src/types/annotations';
+
+async function readPdfFile(filePath: string) {
+  const bytes = new Uint8Array(await fs.readFile(filePath));
+  const stat = await fs.stat(filePath);
+  return { filePath, fileName: path.basename(filePath), bytes, mtimeMs: stat.mtimeMs, size: stat.size };
+}
+
+async function atomicSavePdfInPlace(
+  filePath: string,
+  bytes: Uint8Array,
+  opts: { expectedMtimeMs?: number; force?: boolean } = {}
+) {
+  if (!opts.force && opts.expectedMtimeMs !== undefined) {
+    const stat = await fs.stat(filePath);
+    if (Math.abs(stat.mtimeMs - opts.expectedMtimeMs) > 0.001) {
+      throw new Error(`File "${filePath}" was modified on disk.`);
+    }
+  }
+  const tmpPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${crypto.randomUUID()}.tmp`);
+  const fh = await fs.open(tmpPath, 'w', 0o600);
+  try {
+    await fh.writeFile(bytes);
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+  await fs.rename(tmpPath, filePath);
+  const after = await fs.stat(filePath);
+  return { filePath, savedAt: Date.now(), mtimeMs: after.mtimeMs, size: after.size };
+}
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';

@@ -1,10 +1,20 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import type { SaveInPlaceResult } from '../types/electron';
 import { base64ToBytes, bytesToBase64 } from './base64';
+import {
+  saveWebPdfToStorage,
+  verifyFileHandleWritePermission,
+} from './webStorage';
 
 export { base64ToBytes, bytesToBase64 };
+
+export interface SaveInPlaceResult {
+  filePath: string;
+  savedAt: number;
+  mtimeMs: number;
+  size: number;
+}
 
 export interface ActivePdfDocumentHandle {
   fileName: string;
@@ -12,6 +22,8 @@ export interface ActivePdfDocumentHandle {
   mtimeMs?: number;
   sizeBytes?: number;
   fsHandle?: FileSystemFileHandle;
+  storageId?: string;
+  storageBackend?: 'disk' | 'fs-handle' | 'browser-idb';
   bytes: Uint8Array;
   canSaveInPlace: boolean;
 }
@@ -46,10 +58,6 @@ export type FileSelectedLoadingCallback = (info: {
   fileName: string;
   sizeBytes?: number;
 }) => void;
-
-export function isElectronRuntime(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.edgePdf);
-}
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -99,40 +107,23 @@ async function readTauriHandleFromMeta(
     filePath: meta.filePath,
     mtimeMs: meta.mtimeMs,
     sizeBytes: meta.size,
+    storageBackend: 'disk',
     bytes: new Uint8Array(rawBuf),
     canSaveInPlace: true,
   };
 }
 
 export async function readBinaryFileByPath(filePath: string): Promise<Uint8Array> {
-  if (window.edgePdf) {
-    const opened = await window.edgePdf.readPath(filePath);
-    return opened.bytes;
-  }
   if (isTauriRuntime()) {
     const rawBuf = await invoke<ArrayBuffer>('read_binary_file', { filePath });
     return new Uint8Array(rawBuf);
   }
-  throw new Error('Filesystem binary read is only available in desktop runtimes.');
+  throw new Error('Filesystem binary read is only available in the desktop app.');
 }
 
 export async function openPdfFile(
   onSelected?: FileSelectedLoadingCallback
 ): Promise<ActivePdfDocumentHandle | null> {
-  if (window.edgePdf) {
-    const opened = await window.edgePdf.openDialog();
-    if (!opened) return null;
-    onSelected?.({ fileName: opened.fileName, sizeBytes: opened.size });
-    return {
-      fileName: opened.fileName,
-      filePath: opened.filePath,
-      mtimeMs: opened.mtimeMs,
-      sizeBytes: opened.size,
-      bytes: opened.bytes,
-      canSaveInPlace: true,
-    };
-  }
-
   if (isTauriRuntime()) {
     const meta = await invoke<TauriPdfFileMeta | null>('pick_pdf_dialog');
     if (!meta) return null;
@@ -156,6 +147,7 @@ export async function openPdfFile(
         mtimeMs: file.lastModified,
         sizeBytes: file.size,
         fsHandle: handle,
+        storageBackend: 'fs-handle',
         bytes,
         canSaveInPlace: true,
       };
@@ -165,7 +157,7 @@ export async function openPdfFile(
     }
   }
 
-  // Fallback for browsers without File System Access API
+  // Fallback for browsers without File System Access API (e.g., Firefox, Safari)
   return new Promise<ActivePdfDocumentHandle | null>((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -197,49 +189,61 @@ export async function openPdfByPath(
   filePath: string,
   onSelected?: FileSelectedLoadingCallback
 ): Promise<ActivePdfDocumentHandle> {
-  if (window.edgePdf) {
-    const fileNameGuess = filePath.split(/[\\/]/).pop() || 'document.pdf';
-    onSelected?.({ fileName: fileNameGuess });
-    const opened = await window.edgePdf.readPath(filePath);
-    return {
-      fileName: opened.fileName,
-      filePath: opened.filePath,
-      mtimeMs: opened.mtimeMs,
-      sizeBytes: opened.size,
-      bytes: opened.bytes,
-      canSaveInPlace: true,
-    };
-  }
-
   if (isTauriRuntime()) {
     const meta = await invoke<TauriPdfFileMeta>('stat_pdf_path', { filePath });
     return readTauriHandleFromMeta(meta, onSelected);
   }
 
-  throw new Error('Opening a PDF by filesystem path is only supported in desktop runtimes.');
+  throw new Error('Opening a PDF by filesystem path is only supported in the desktop app.');
+}
+
+function fileNameFromUrl(url: URL): string {
+  const seg = url.pathname.split('/').pop() || 'document.pdf';
+  try {
+    const decoded = decodeURIComponent(seg);
+    return decoded.toLowerCase().endsWith('.pdf') ? decoded : `${decoded}.pdf`;
+  } catch {
+    return seg.toLowerCase().endsWith('.pdf') ? seg : `${seg}.pdf`;
+  }
 }
 
 export async function openInitialPdfIfPresent(
   onSelected?: FileSelectedLoadingCallback
 ): Promise<ActivePdfDocumentHandle | null> {
-  if (window.edgePdf) {
-    const opened = await window.edgePdf.getInitialFile();
-    if (!opened) return null;
-    onSelected?.({ fileName: opened.fileName, sizeBytes: opened.size });
-    return {
-      fileName: opened.fileName,
-      filePath: opened.filePath,
-      mtimeMs: opened.mtimeMs,
-      sizeBytes: opened.size,
-      bytes: opened.bytes,
-      canSaveInPlace: true,
-    };
-  }
-
   if (isTauriRuntime()) {
     const meta = await invoke<TauriPdfFileMeta | null>('take_initial_pdf_stat');
     if (!meta) return null;
     return readTauriHandleFromMeta(meta, onSelected);
+  }
+
+  // Support `?src=https://...` for the browser extension's "Open in Folio PDF" context menu
+  if (typeof window !== 'undefined') {
+    const srcParam = new URLSearchParams(window.location.search).get('src');
+    if (srcParam) {
+      let target: URL;
+      try {
+        target = new URL(srcParam);
+      } catch {
+        throw new Error('Invalid PDF URL passed to Folio PDF.');
+      }
+      if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+        throw new Error('Only http:// and https:// PDF URLs can be opened via link.');
+      }
+      const fileName = fileNameFromUrl(target);
+      onSelected?.({ fileName });
+      const res = await fetch(target.href);
+      if (!res.ok) {
+        throw new Error(`Could not fetch PDF (${res.status} ${res.statusText}).`);
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return {
+        fileName,
+        filePath: null,
+        sizeBytes: bytes.byteLength,
+        bytes,
+        canSaveInPlace: false,
+      };
+    }
   }
 
   return null;
@@ -248,22 +252,9 @@ export async function openInitialPdfIfPresent(
 export async function openSamplePdf(
   onSelected?: FileSelectedLoadingCallback
 ): Promise<ActivePdfDocumentHandle> {
-  if (window.edgePdf) {
-    onSelected?.({ fileName: 'welcome.pdf' });
-    const opened = await window.edgePdf.readSample();
-    return {
-      fileName: opened.fileName,
-      filePath: opened.filePath,
-      mtimeMs: opened.mtimeMs,
-      sizeBytes: opened.size,
-      bytes: opened.bytes,
-      canSaveInPlace: false,
-    };
-  }
-
   if (isTauriRuntime()) {
     const meta = await invoke<TauriPdfFileMeta>('stat_sample_pdf');
-    return { ...await readTauriHandleFromMeta(meta, onSelected), canSaveInPlace: false };
+    return { ...(await readTauriHandleFromMeta(meta, onSelected)), canSaveInPlace: false };
   }
 
   onSelected?.({ fileName: 'welcome.pdf' });
@@ -285,17 +276,6 @@ export async function openPdfFromDrop(
   file: File,
   onSelected?: FileSelectedLoadingCallback
 ): Promise<ActivePdfDocumentHandle> {
-  if (window.edgePdf) {
-    onSelected?.({ fileName: file.name, sizeBytes: file.size });
-    const opened = await window.edgePdf.openDrop(file);
-    if (opened) {
-      return {
-        fileName: opened.fileName, filePath: opened.filePath, mtimeMs: opened.mtimeMs,
-        sizeBytes: opened.size, bytes: opened.bytes, canSaveInPlace: true,
-      };
-    }
-  }
-
   onSelected?.({ fileName: file.name, sizeBytes: file.size });
   const bytes = new Uint8Array(await file.arrayBuffer());
   return {
@@ -313,15 +293,6 @@ export async function savePdfInPlace(
   bytes: Uint8Array,
   force = false
 ): Promise<SaveInPlaceResult> {
-  if (window.edgePdf && doc.filePath) {
-    return window.edgePdf.saveInPlace({
-      filePath: doc.filePath,
-      bytes,
-      expectedMtimeMs: doc.mtimeMs,
-      force,
-    });
-  }
-
   if (isTauriRuntime() && doc.filePath) {
     const metaHeader = encodeURIComponent(
       JSON.stringify({
@@ -338,10 +309,16 @@ export async function savePdfInPlace(
   }
 
   if (doc.fsHandle) {
+    const allowed = await verifyFileHandleWritePermission(doc.fsHandle, true);
+    if (!allowed) {
+      throw new Error('Write permission was denied for the local file. Use Save As instead.');
+    }
     if (!force && doc.mtimeMs !== undefined) {
       const current = await doc.fsHandle.getFile();
-      if (current.lastModified !== doc.mtimeMs ||
-          (doc.sizeBytes !== undefined && current.size !== doc.sizeBytes)) {
+      if (
+        current.lastModified !== doc.mtimeMs ||
+        (doc.sizeBytes !== undefined && current.size !== doc.sizeBytes)
+      ) {
         throw new Error('The PDF was modified on disk (ECONFLICT).');
       }
     }
@@ -359,6 +336,16 @@ export async function savePdfInPlace(
     };
   }
 
+  if (doc.storageBackend === 'browser-idb' && doc.storageId) {
+    const meta = await saveWebPdfToStorage(doc.storageId, doc.fileName, bytes);
+    return {
+      filePath: doc.fileName,
+      savedAt: meta.updatedAt,
+      mtimeMs: meta.updatedAt,
+      size: meta.sizeBytes,
+    };
+  }
+
   throw new Error('No writable original file handle available. Use Save As.');
 }
 
@@ -371,23 +358,9 @@ export async function savePdfAs(
   mtimeMs?: number;
   sizeBytes?: number;
   fsHandle?: FileSystemFileHandle;
+  storageBackend?: 'disk' | 'fs-handle' | 'browser-idb';
   canSaveInPlace: boolean;
 } | null> {
-  if (window.edgePdf) {
-    const res = await window.edgePdf.saveAsDialog({
-      defaultPath: suggestedName,
-      bytes,
-    });
-    if (!res) return null;
-    return {
-      fileName: res.fileName,
-      filePath: res.filePath,
-      mtimeMs: res.mtimeMs,
-      sizeBytes: res.size,
-      canSaveInPlace: true,
-    };
-  }
-
   if (isTauriRuntime()) {
     const metaHeader = encodeURIComponent(
       JSON.stringify({
@@ -405,6 +378,7 @@ export async function savePdfAs(
       filePath: res.filePath,
       mtimeMs: res.mtimeMs,
       sizeBytes: res.size,
+      storageBackend: 'disk',
       canSaveInPlace: true,
     };
   }
@@ -428,6 +402,7 @@ export async function savePdfAs(
         mtimeMs: file.lastModified,
         sizeBytes: file.size,
         fsHandle: handle,
+        storageBackend: 'fs-handle',
         canSaveInPlace: true,
       };
     } catch (err) {
@@ -454,30 +429,18 @@ export async function savePdfAs(
 }
 
 export function setHostDirtyFlag(dirty: boolean): void {
-  if (window.edgePdf) {
-    window.edgePdf.setDirty(dirty);
-    return;
-  }
   if (isTauriRuntime()) {
     void invoke('set_dirty', { dirty }).catch(() => {});
   }
 }
 
 export function confirmHostWindowClose(): void {
-  if (window.edgePdf) {
-    window.edgePdf.confirmFlushComplete();
-    return;
-  }
   if (isTauriRuntime()) {
     void invoke('confirm_flush_complete').catch(() => {});
   }
 }
 
 export function subscribeHostCloseRequest(handler: () => void): () => void {
-  if (window.edgePdf) {
-    return window.edgePdf.onRequestFlushSave(handler);
-  }
-
   if (isTauriRuntime()) {
     let active = true;
     let unlistenFn: UnlistenFn | null = null;

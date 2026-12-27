@@ -3,7 +3,6 @@ import { clampZoom, type PdfPoint } from './core/coords';
 import {
   confirmHostWindowClose,
   decodeFileUriList,
-  isElectronRuntime,
   isTauriRuntime,
   openInitialPdfIfPresent,
   openPdfByPath,
@@ -18,6 +17,18 @@ import {
   subscribeHostFileDrops,
   type ActivePdfDocumentHandle,
 } from './core/fileAdapter';
+import {
+  clearAllWebPdfsInStorage,
+  deleteWebPdfFromStorage,
+  getPersistentStorageStatus,
+  getWebStorageConsent,
+  listWebPdfsInStorage,
+  loadWebPdfFromStorage,
+  requestPersistentStoragePermission,
+  setWebStorageConsent,
+  type StoredWebPdfMeta,
+  type WebStorageConsent,
+} from './core/webStorage';
 import { applyPartialEraseToAnnotations } from './core/inkMath';
 import {
   computeDefaultImagePlacement,
@@ -29,7 +40,7 @@ import {
   getInitialPageSizes,
   loadPdfDocument,
 } from './core/pdfLoader';
-import { extractPdfMetadata, extractPdfOutline } from './core/pdfMetadata';
+import { extractPdfMetadata, extractPdfOutline, formatFileSize } from './core/pdfMetadata';
 import {
   readAnnotationsOffThread,
   writeAnnotationsOffThread,
@@ -52,6 +63,7 @@ import {
 } from './core/spoilerCovers';
 import { ConfirmExitDialog } from './components/ConfirmExitDialog';
 import { LoadingOverlay, type LoadingProgressState } from './components/LoadingOverlay';
+import { WebStorageDialog } from './components/WebStorageDialog';
 import { PdfSidebar, type SidebarTab } from './components/PdfSidebar';
 import { PdfViewport } from './components/PdfViewport';
 import { SpoilerCoverLayer } from './components/SpoilerCoverLayer';
@@ -85,7 +97,7 @@ const LARGE_DISK_STREAM_THRESHOLD_BYTES = 64 * 1024 * 1024;
 function canStreamHandleFromDisk(filePath: string | null, sizeBytes: number): boolean {
   return (
     Boolean(filePath) &&
-    (isTauriRuntime() || isElectronRuntime()) &&
+    isTauriRuntime() &&
     sizeBytes >= LARGE_DISK_STREAM_THRESHOLD_BYTES
   );
 }
@@ -134,6 +146,17 @@ export default function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [exitPrompt, setExitPrompt] = useState<ExitPromptState | null>(null);
   const [exitSaving, setExitSaving] = useState(false);
+  const isWebRuntime = !isTauriRuntime();
+  const [webStorageConsent, setWebStorageConsentState] = useState<WebStorageConsent>(() =>
+    isTauriRuntime() ? 'denied' : getWebStorageConsent()
+  );
+  const [webStoragePersisted, setWebStoragePersisted] = useState(false);
+  const [savedWebPdfs, setSavedWebPdfs] = useState<StoredWebPdfMeta[]>([]);
+  const [webStoragePromptOpen, setWebStoragePromptOpen] = useState(false);
+  const [webStorageRequesting, setWebStorageRequesting] = useState(false);
+  const webStorageConsentRef = useRef(webStorageConsent);
+  webStorageConsentRef.current = webStorageConsent;
+  const webStoragePromptShownRef = useRef(false);
   const [loadingState, setLoadingState] = useState<LoadingProgressState | null>(null);
   const [hostDragHover, setHostDragHover] = useState(false);
   const [windowDragHover, setWindowDragHover] = useState(false);
@@ -348,8 +371,12 @@ export default function App() {
           const result = saveAs
             ? await savePdfAs(doc.filePath ?? doc.fileName, bytes)
             : await savePdfInPlace(doc, bytes, mode === 'force').then(({ mtimeMs }) => ({
-                fileName: doc.fileName, filePath: doc.filePath, fsHandle: doc.fsHandle,
-                canSaveInPlace: true, mtimeMs,
+                fileName: doc.fileName,
+                filePath: doc.filePath,
+                fsHandle: doc.fsHandle,
+                storageBackend: doc.storageBackend,
+                canSaveInPlace: true,
+                mtimeMs,
               }));
           if (!result) {
             commitTabState(tabId, (prev) => prev.editVersion !== tab.editVersion ? prev : {
@@ -368,6 +395,9 @@ export default function App() {
             saveStatus: prev.editVersion === tab.editVersion ? 'saved' : 'dirty',
           }));
           if (saveAs) persistTabSettingsNow(tabId);
+          if (isWebRuntime && (doc.storageBackend === 'browser-idb' || result.storageBackend === 'browser-idb')) {
+            void listWebPdfsInStorage().then(setSavedWebPdfs);
+          }
           return true;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -428,9 +458,18 @@ export default function App() {
     });
   }, [persistTabSettingsNow]);
 
+  // Load web persistent storage state and saved browser PDFs (web & extension modes only)
+  useEffect(() => {
+    if (!isWebRuntime) return;
+    void listWebPdfsInStorage().then(setSavedWebPdfs);
+    void getPersistentStorageStatus().then((status) => {
+      setWebStoragePersisted(status.persisted);
+    });
+  }, [isWebRuntime]);
+
   // Browser fallback unload confirmation when running in a standard browser tab
   useEffect(() => {
-    if (isElectronRuntime() || isTauriRuntime()) return;
+    if (isTauriRuntime()) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       for (const tabId of tabsRef.current.keys()) {
         persistTabSettingsNow(tabId);
@@ -551,15 +590,30 @@ export default function App() {
 
       const rawBytes = handle.bytes;
       const evictIdleBuffer = canStreamHandleFromDisk(handle.filePath, sizeBytes);
+      const attachBrowserIdb =
+        isWebRuntime &&
+        !handle.fsHandle &&
+        !handle.storageId &&
+        webStorageConsentRef.current === 'granted';
+      const resolvedHandle: ActivePdfDocumentHandle = attachBrowserIdb
+        ? {
+            ...handle,
+            storageId: `web-${crypto.randomUUID()}`,
+            storageBackend: 'browser-idb',
+            canSaveInPlace: true,
+            bytes: evictIdleBuffer ? new Uint8Array(0) : rawBytes,
+            sizeBytes,
+          }
+        : {
+            ...handle,
+            bytes: evictIdleBuffer ? new Uint8Array(0) : rawBytes,
+            sizeBytes,
+          };
 
       const tabId = crypto.randomUUID();
       const newTab: PdfTabState = {
         tabId,
-        docHandle: {
-          ...handle,
-          bytes: evictIdleBuffer ? new Uint8Array(0) : rawBytes,
-          sizeBytes,
-        },
+        docHandle: resolvedHandle,
         pdfDoc: nextPdfDoc,
         pageSizes: sizes,
         annotations: [],
@@ -700,9 +754,19 @@ export default function App() {
         saveStatus: 'dirty',
         editVersion: prev.editVersion + 1,
       }));
+      if (
+        isWebRuntime &&
+        !tab.docHandle.fsHandle &&
+        tab.docHandle.storageBackend !== 'browser-idb' &&
+        webStorageConsentRef.current === 'unset' &&
+        !webStoragePromptShownRef.current
+      ) {
+        webStoragePromptShownRef.current = true;
+        setWebStoragePromptOpen(true);
+      }
       scheduleTabAutosave(tabId);
     },
-    [commitTabState, scheduleTabAutosave]
+    [commitTabState, isWebRuntime, scheduleTabAutosave]
   );
 
   const handleAddHighlights = useCallback(
@@ -1176,6 +1240,110 @@ export default function App() {
       setGlobalError(err instanceof Error ? err.message : String(err));
     }
   }, [beginFileReadProgress, openDocumentInTab]);
+
+  const handleAllowWebStorage = useCallback(async () => {
+    setWebStorageRequesting(true);
+    try {
+      const status = await requestPersistentStoragePermission();
+      setWebStoragePersisted(status.persisted);
+      setWebStorageConsent('granted');
+      setWebStorageConsentState('granted');
+      webStorageConsentRef.current = 'granted';
+      setWebStoragePromptOpen(false);
+
+      // Upgrade any open browser tabs without a local FileSystemFileHandle to IndexedDB autosave
+      for (const [id, tab] of tabsRef.current.entries()) {
+        if (!tab.docHandle.fsHandle && tab.docHandle.storageBackend !== 'browser-idb') {
+          const storageId = tab.docHandle.storageId ?? `web-${crypto.randomUUID()}`;
+          commitTabState(id, (prev) => ({
+            ...prev,
+            docHandle: {
+              ...prev.docHandle,
+              storageId,
+              storageBackend: 'browser-idb',
+              canSaveInPlace: true,
+            },
+          }));
+          if (tab.saveStatus === 'dirty') {
+            scheduleTabAutosave(id);
+          }
+        }
+      }
+      void listWebPdfsInStorage().then(setSavedWebPdfs);
+    } finally {
+      setWebStorageRequesting(false);
+    }
+  }, [commitTabState, scheduleTabAutosave]);
+
+  const handleDeclineWebStorage = useCallback(() => {
+    setWebStorageConsent('denied');
+    setWebStorageConsentState('denied');
+    webStorageConsentRef.current = 'denied';
+    setWebStoragePromptOpen(false);
+  }, []);
+
+  const handleRequestWebStorageToggle = useCallback(() => {
+    if (webStorageConsentRef.current === 'granted') {
+      setWebStorageConsent('denied');
+      setWebStorageConsentState('denied');
+      webStorageConsentRef.current = 'denied';
+      for (const [id, tab] of tabsRef.current.entries()) {
+        if (tab.docHandle.storageBackend === 'browser-idb') {
+          clearTabAutosaveTimer(id);
+          commitTabState(id, (prev) => ({
+            ...prev,
+            docHandle: {
+              ...prev.docHandle,
+              storageBackend: undefined,
+              canSaveInPlace: false,
+            },
+          }));
+        }
+      }
+      return;
+    }
+    setWebStoragePromptOpen(true);
+  }, [clearTabAutosaveTimer, commitTabState]);
+
+  const handleOpenSavedWebPdf = useCallback(
+    async (id: string) => {
+      try {
+        const record = await loadWebPdfFromStorage(id);
+        if (!record) return;
+        await openDocumentInTab({
+          fileName: record.fileName,
+          filePath: null,
+          mtimeMs: record.updatedAt,
+          sizeBytes: record.sizeBytes,
+          storageId: record.id,
+          storageBackend: 'browser-idb',
+          bytes: record.bytes,
+          canSaveInPlace: true,
+        });
+      } catch (err) {
+        setGlobalError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [openDocumentInTab]
+  );
+
+  const handleDeleteSavedWebPdf = useCallback(async (id: string) => {
+    try {
+      await deleteWebPdfFromStorage(id);
+      setSavedWebPdfs(await listWebPdfsInStorage());
+    } catch (err) {
+      setGlobalError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const handleClearWebStorage = useCallback(async () => {
+    try {
+      await clearAllWebPdfsInStorage();
+      setSavedWebPdfs([]);
+    } catch (err) {
+      setGlobalError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
 
   const handleOpenSample = useCallback(async () => {
     try {
@@ -1901,6 +2069,11 @@ export default function App() {
         <Toolbar
           hasDocument={Boolean(activeTab)}
           canSaveInPlace={Boolean(activeTab?.docHandle.canSaveInPlace)}
+          saveBackend={activeTab?.docHandle.storageBackend}
+          isWebRuntime={isWebRuntime}
+          webStorageConsent={webStorageConsent}
+          webStoragePersisted={webStoragePersisted}
+          savedWebPdfCount={savedWebPdfs.length}
           autosaveEnabled={autosaveEnabled}
           saveStatus={activeTab?.saveStatus ?? 'idle'}
           currentPage={activeTab?.currentPage ?? 1}
@@ -1953,6 +2126,8 @@ export default function App() {
           onRemoveAllSpoilers={handleRemoveAllSpoilers}
           onUndo={handleUndo}
           onRedo={handleRedo}
+          onRequestWebStorageToggle={handleRequestWebStorageToggle}
+          onClearWebStorage={() => void handleClearWebStorage()}
         />
       </div>
 
@@ -2087,6 +2262,60 @@ export default function App() {
                 <code>I</code> Image • <code>E</code> Eraser • <code>Ctrl+B</code> Chapters •{' '}
                 <code>Ctrl+Tab</code> Switch Tabs.
               </div>
+              {isWebRuntime && (
+                <div className="web-storage-section">
+                  <div className="web-storage-header">
+                    <span>
+                      {savedWebPdfs.length > 0
+                        ? `Saved in Browser (${savedWebPdfs.length})`
+                        : 'Browser Persistent Storage'}
+                    </span>
+                    <button
+                      type="button"
+                      className={`web-storage-pill ${webStorageConsent === 'granted' ? 'granted' : ''}`}
+                      onClick={handleRequestWebStorageToggle}
+                    >
+                      {webStorageConsent === 'granted'
+                        ? webStoragePersisted
+                          ? 'Persistent: Active'
+                          : 'IndexedDB: On'
+                        : webStorageConsent === 'denied'
+                          ? 'Session-Only'
+                          : 'Enable Autosave'}
+                    </button>
+                  </div>
+                  {savedWebPdfs.length > 0 && (
+                    <div className="saved-browser-list">
+                      {savedWebPdfs.map((item) => (
+                        <div key={item.id} className="saved-browser-item">
+                          <div className="saved-browser-meta">
+                            <span className="saved-browser-name">{item.fileName}</span>
+                            <span className="saved-browser-size">
+                              {formatFileSize(item.sizeBytes)}
+                            </span>
+                          </div>
+                          <div className="saved-browser-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => void handleOpenSavedWebPdf(item.id)}
+                            >
+                              Open
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn danger"
+                              onClick={() => void handleDeleteSavedWebPdf(item.id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2112,6 +2341,14 @@ export default function App() {
       </div>
 
       {loadingState && <LoadingOverlay state={loadingState} />}
+
+      {webStoragePromptOpen && (
+        <WebStorageDialog
+          isRequesting={webStorageRequesting}
+          onAllow={() => void handleAllowWebStorage()}
+          onDecline={handleDeclineWebStorage}
+        />
+      )}
 
       {exitPrompt && (
         <ConfirmExitDialog

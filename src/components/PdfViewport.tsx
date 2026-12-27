@@ -19,7 +19,7 @@ import {
   type PdfPoint,
   type ScreenRect,
 } from '../core/coords';
-import { decodeFileUriList, isElectronRuntime, isTauriRuntime } from '../core/fileAdapter';
+import { decodeFileUriList, isTauriRuntime } from '../core/fileAdapter';
 import { isSupportedImageFile } from '../core/imageUtils';
 import type { PageSizePt } from '../core/pdfLoader';
 import { isMarginAnnotation } from '../core/annotationData';
@@ -984,7 +984,7 @@ export function PdfViewport({
     e.preventDefault();
     setIsDraggingOver(false);
     // In desktop runtimes, let file:// URI drops bubble to App.tsx so openPdfByPath preserves in-place saving
-    if (isTauriRuntime() || isElectronRuntime()) {
+    if (isTauriRuntime()) {
       const uriPaths = decodeFileUriList(e.dataTransfer.getData('text/uri-list') ?? '');
       if (uriPaths.length > 0) {
         return;

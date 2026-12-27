@@ -4,45 +4,31 @@
 
 ```text
 +-------------------------------------------------------------------+
-| Renderer (React + Vite)                                           |
-|  App.tsx (document state, undo/redo, 1500ms debounced autosave)   |
-|   ├── Toolbar.tsx (tools, flyouts, zoom, autosave status)         |
-|   ├── PdfViewport.tsx (IntersectionObserver + GPU focal zoom)     |
+| Shared UI & Core (React + Vite + TypeScript)                      |
+|  App.tsx (tabs, undo/redo, 1500ms debounced autosave, storage UX) |
+|   ├── Toolbar.tsx (tools, flyouts, zoom, theme, storage status)   |
+|   ├── PdfViewport.tsx (O(log N) virtualizer + centered GPU zoom)  |
 |   │    └── PdfPageView.tsx (Base Canvas + Text Layer + Ink/Annot) |
-|   └── SelectionPopover.tsx (floating highlight/copy pill)         |
+|   ├── PdfSidebar.tsx (Chapters TOC + Metadata Info)               |
+|   └── WebStorageDialog.tsx (opt-in browser persistence consent)   |
 |                                                                   |
 |  Core Pure Modules (src/core/)                                    |
 |   ├── coords.ts (PDF 72pt bottom-left <-> Screen top-left)        |
 |   ├── inkMath.ts (coalesced points, perfect-freehand, hit-test)   |
 |   ├── pdfSerializer.ts (pdf-lib read/write + /AP + ef- dedupe)    |
-|   ├── pdfLoader.ts (pdfjs-dist worker + safe .slice() load)       |
-|   └── fileAdapter.ts (Electron IPC or Browser File System Access) |
+|   ├── pdfLoader.ts (per-tab pdfjs-dist worker + vector fonts)     |
+|   ├── webStorage.ts (opt-in IndexedDB + StorageManager.persist)   |
+|   └── fileAdapter.ts (Tauri IPC | FS Access API | IndexedDB)      |
 +---------------------------------+---------------------------------+
-                                  | contextBridge (window.edgePdf)
-+---------------------------------v---------------------------------+
-| Electron Main Process (electron/)                                 |
-|  main.ts (BrowserWindow, CLI file arg, close flush guard, IPC)    |
-|  preload.ts (typed IPC bridge)                                    |
-|  fileService.ts (pure Node.js atomic temp -> fsync -> rename)     |
-+-------------------------------------------------------------------+
+                                  |
+         +------------------------+------------------------+
+         |                                                 |
++--------v---------------------+          +----------------v--------+
+| Tauri v2 Native Host (Rust)  |          | Web / MV3 Extension     |
+|  Linux / Windows / macOS     |          |  GitHub Pages / Static  |
+|  Atomic temp->fsync->rename  |          |  Chrome / Edge / Firefox|
++------------------------------+          +-------------------------+
 ```
-
-## IPC Contract (`window.edgePdf`)
-
-| Channel | Direction | Payload / Return |
-| :--- | :--- | :--- |
-| `pdf:open-dialog` | Renderer -> Main | `Promise<OpenedPdfFile \| null>` |
-| `pdf:open-drop` | Preload -> Main | `openDrop(File)` resolves an OS-backed file with Electron webUtils before invoking this channel |
-| `pdf:read-sample` | Renderer -> Main | Bundled read-only sample, saved through Save As |
-| `pdf:read-path` | Renderer -> Main | `(filePath: string) => Promise<OpenedPdfFile>` |
-| `pdf:save-in-place` | Renderer -> Main | `({ filePath, bytes, expectedMtimeMs?, force? }) => Promise<SaveResult>` |
-| `pdf:save-as-dialog` | Renderer -> Main | `({ defaultPath?, bytes }) => Promise<SaveAsResult \| null>` |
-| `pdf:get-initial-file` | Renderer -> Main | `() => Promise<OpenedPdfFile \| null>` |
-| `pdf:set-dirty` | Renderer -> Main | `(dirty: boolean) => void` (for close-window guard) |
-| `pdf:request-flush-save` | Main -> Renderer | Cancelable close request event asking renderer to confirm / save unsaved changes |
-| `pdf:flush-complete` | Renderer -> Main | Confirms window close may proceed (or discards per user choice) |
-
-Electron accepts IPC from the editor main frame only. Native file choices, CLI arguments, OS-backed drops and successful Save As operations grant session access to the corresponding PDF. Tauri also accepts dropped images for reading. Both hosts check paths before file operations and require PDF output. The sample opens read-only.
 
 ## Tauri v2 Host (`src-tauri/`)
 

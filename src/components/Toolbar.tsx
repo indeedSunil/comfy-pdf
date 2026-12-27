@@ -46,10 +46,16 @@ import {
   type ToolbarPosition,
   type ToolMode,
 } from '../types/annotations';
+import type { WebStorageConsent } from '../core/webStorage';
 
 interface ToolbarProps {
   hasDocument: boolean;
   canSaveInPlace: boolean;
+  saveBackend?: 'disk' | 'fs-handle' | 'browser-idb';
+  isWebRuntime?: boolean;
+  webStorageConsent?: WebStorageConsent;
+  webStoragePersisted?: boolean;
+  savedWebPdfCount?: number;
   autosaveEnabled: boolean;
   saveStatus: SaveStatus;
   currentPage: number;
@@ -100,29 +106,41 @@ interface ToolbarProps {
   onRemoveAllSpoilers: () => void;
   onUndo: () => void;
   onRedo: () => void;
+  onRequestWebStorageToggle?: () => void;
+  onClearWebStorage?: () => void;
 }
 
 const ZOOM_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 
-function formatSaveStatusText(saveStatus: SaveStatus, canSaveInPlace: boolean): string {
+function formatSaveStatusText(
+  saveStatus: SaveStatus,
+  canSaveInPlace: boolean,
+  saveBackend?: 'disk' | 'fs-handle' | 'browser-idb'
+): string {
   if (!canSaveInPlace) return 'Read-only (use Save As)';
+  const isBrowserIdb = saveBackend === 'browser-idb';
   switch (saveStatus) {
     case 'saving':
-      return 'Saving in-place…';
+      return isBrowserIdb ? 'Saving to browser…' : 'Saving in-place…';
     case 'saved':
-      return 'Saved in-place';
+      return isBrowserIdb ? 'Saved in browser' : 'Saved in-place';
     case 'dirty':
       return 'Unsaved changes';
     case 'error':
       return 'Save failed';
     default:
-      return 'Ready (in-place)';
+      return isBrowserIdb ? 'Ready (browser autosave)' : 'Ready (in-place)';
   }
 }
 
 export function Toolbar({
   hasDocument,
   canSaveInPlace,
+  saveBackend,
+  isWebRuntime,
+  webStorageConsent,
+  webStoragePersisted,
+  savedWebPdfCount = 0,
   autosaveEnabled,
   saveStatus,
   currentPage,
@@ -173,6 +191,8 @@ export function Toolbar({
   onRemoveAllSpoilers,
   onUndo,
   onRedo,
+  onRequestWebStorageToggle,
+  onClearWebStorage,
 }: ToolbarProps) {
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [openFlyout, setOpenFlyout] = useState<
@@ -1135,7 +1155,7 @@ export function Toolbar({
                   <div className="flyout-section">
                     <div className="menu-status-line">
                       <span className={`tab-dot ${saveStatus === 'idle' ? 'saved' : saveStatus}`} />
-                      <span>{formatSaveStatusText(saveStatus, canSaveInPlace)}</span>
+                      <span>{formatSaveStatusText(saveStatus, canSaveInPlace, saveBackend)}</span>
                     </div>
                   </div>
 
@@ -1220,6 +1240,43 @@ export function Toolbar({
                   </button>
                 </div>
               </div>
+
+              {isWebRuntime && (
+                <div className="flyout-section">
+                  <div className="flyout-label">Browser Storage</div>
+                  <div className="menu-row">
+                    <span>
+                      {webStorageConsent === 'granted'
+                        ? webStoragePersisted
+                          ? 'Persistent (granted)'
+                          : 'IndexedDB enabled'
+                        : 'Session-only'}
+                    </span>
+                    <button
+                      type="button"
+                      className={`menu-toggle-pill ${webStorageConsent === 'granted' ? 'on' : ''}`}
+                      onClick={() => {
+                        setOpenFlyout(null);
+                        onRequestWebStorageToggle?.();
+                      }}
+                    >
+                      {webStorageConsent === 'granted' ? 'On' : 'Enable'}
+                    </button>
+                  </div>
+                  {savedWebPdfCount > 0 && onClearWebStorage && (
+                    <button
+                      type="button"
+                      className="menu-action-item danger"
+                      onClick={() => {
+                        setOpenFlyout(null);
+                        onClearWebStorage();
+                      }}
+                    >
+                      <span>Clear Saved PDFs ({savedWebPdfCount})</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

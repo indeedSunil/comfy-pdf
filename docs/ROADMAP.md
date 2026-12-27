@@ -97,7 +97,13 @@
 - [x] Add Electron smoke tests for ordinary and large PDFs.
 - [x] Recover oldstyle digits, small caps and ligatures from double-escaped font encodings on open and preserve them across saves.
 
-## M7: Browser MV3 Extension & Future Enhancements (Postponed)
-- [ ] Add `extension/` Manifest V3 bundle reusing `src/` + File System Access API
-- [ ] Add Ctrl+F text search highlight and sidebar page thumbnails
+## M7: Open-Source Multi-Platform Release (Web, Extensions, Desktop CI)
+- [x] Removed duplicate Electron shell and devDependencies; standardized on Tauri v2 + Web + MV3
+- [x] Web version with opt-in persistent IndexedDB autosave, permission prompt (`WebStorageDialog`), and saved-PDF manager
+- [x] Chromium & Firefox Manifest V3 extensions (`extension/`, `scripts/build-extensions.mjs`) with toolbar launch & context-menu PDF opener (`?src=`)
+- [x] Cross-platform GitHub Actions workflows (`ci.yml`, `pages.yml`, `release.yml` for Windows/macOS/Linux + web/extensions)
+- [x] GPL-3.0-only `LICENSE`, `CONTRIBUTING.md`, `docs/HOSTING_AND_PUBLISHING.md`, and updated `README.md`
+
+## Future Enhancements
+- [ ] Ctrl+F text search highlight and sidebar page thumbnails
 - [ ] Optional swap of rendering backend to `@embedpdf/pdfium` (Wasm) for 1:1 C++ PDFium parity

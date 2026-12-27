@@ -1,8 +1,12 @@
 node_modules/
 dist/
 dist-electron/
+dist-ext-*/
 release/
 .toolchain/
 src-tauri/target/
+*.AppImage
 *.tmp
+.env
+.env.*
 .DS_Store

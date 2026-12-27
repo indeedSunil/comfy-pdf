@@ -3,7 +3,7 @@
 Read this file first in any new session. It is the single source of truth for file layout, invariants, coordinate math, and commands so you do not need to scan the whole repository.
 
 ## Goal & Core Principles
-- **Fast, Portable PDF Editing UX:** Clean-room Electron / Tauri v2 + React + TypeScript PDF editor with:
+- **Fast, Open-Source Multi-Platform PDF Editing UX (GPL-3.0):** Clean-room Tauri v2 (Linux/Windows/macOS) + Web + Chromium/Firefox MV3 extension + React + TypeScript PDF editor with:
   1. **Compositor-first focal zoom:** `Ctrl+Wheel` / trackpad pinch applies instant GPU CSS `transform: scale(...)` anchored at the cursor, then commits crisp hi-DPI rasterization after 140 ms settle.
   2. **Virtualized viewport:** Only visible pages ± 2 buffer pages mount heavy canvases (`IntersectionObserver`).
   3. **Wet ink + vector eraser:** `PointerEvent.getCoalescedEvents()` + `perfect-freehand` pressure/velocity splines; eraser deletes entire vector strokes/highlights on contact via AABB + point-to-segment hit testing.
@@ -12,27 +12,27 @@ Read this file first in any new session. It is the single source of truth for fi
 
 ## Directory & File Map
 
-### Implemented (M0–M5)
+### Implemented (M0–M7)
+- `LICENSE` — GNU General Public License v3.0 (`GPL-3.0-only`).
+- `CONTRIBUTING.md` — Open-source contribution guide & invariants checklist.
 - `DETAILS.md` — This master context file (keep updated when files/architecture change).
 - `AGENTS.md` — Session bootstrap rules & strict invariants for AI agents.
-- `README.md` — User quick-start, shortcuts, and legal study workflow.
-- `package.json` — Scripts, dependencies (`react`, `pdfjs-dist`, `pdf-lib`, `perfect-freehand`, `electron`), and `electron-builder` targets.
-- `tsconfig.json` / `tsconfig.electron.json` — TypeScript configs for Vite web/tests and Electron CommonJS output.
-- `vite.config.ts` / `vitest.config.ts` / `index.html` — Bundler (with `folio-pdfjs-assets` plugin copying `cmaps/` & `standard_fonts/` into `dist/pdfjs/`), test runner, and entry HTML with CSP.
+- `README.md` — User quick-start, cross-platform downloads, web/extension builds, shortcuts, and GPL-3.0 info.
+- `package.json` — Scripts (`dev`, `build:web`, `build:extensions`, `tauri:build`, `tauri:build:appimage`, `typecheck`, `test`, `gen-icons`), dependencies (`react`, `pdfjs-dist`, `pdf-lib`, `perfect-freehand`, `@tauri-apps/api`). Electron removed.
+- `tsconfig.json` / `vite.config.ts` / `vitest.config.ts` / `index.html` — Bundler (`folio-pdfjs-assets` copies `cmaps/`, `standard_fonts/`, and `samples/welcome.pdf` into `dist/`), test runner, and entry HTML with CSP.
+- `.github/workflows/` — `ci.yml` (typecheck/tests/web/extensions/Rust), `pages.yml` (GitHub Pages web deploy), `release.yml` (Windows/macOS/Linux desktop matrix + web & extension release archives).
+- `extension/` — MV3 `manifest.chromium.json`, `manifest.firefox.json`, and shared `background.js` (toolbar launch + *"Open in Folio PDF"* context menu).
 - `docs/EDGE_PDF_SCIENCE.md` — Legal clean-room analysis of Chromium/Edge PDF viewer mechanics & physics.
+- `docs/HOSTING_AND_PUBLISHING.md` — What to push to GitHub, web hosting, cross-platform CI releases, and Chrome/Edge/Firefox store submission guide.
 - `docs/screenshots/` — Real app screenshots (`workspace.png`, `sidebar-and-cover.png`, `responsive-toolbar.png`) embedded in `README.md`.
-- `docs/ARCHITECTURE.md` — Module boundaries, IPC contract, coordinate spaces, and undo/autosave flow.
-- `docs/ROADMAP.md` — Phased milestones (M0–M5) with completion status.
-- `scripts/smoke-electron.cjs` — Disposable desktop profile and fixture for testing CLI open, two independent touch strokes, deferred autosave, undo/redo, close confirmation and reopening. Pass `--large` for a 65 MiB fixture.
-- `scripts/inspect-pdf-annots.mjs` — CLI to inspect `/Annots` dictionaries of Edge- or app-edited PDFs.
+- `docs/ARCHITECTURE.md` — Module boundaries, Tauri IPC contract, web storage, coordinate spaces, and undo/autosave flow.
+- `docs/ROADMAP.md` — Phased milestones (M0–M7) with completion status.
+- `scripts/build-extensions.mjs` — Packages `dist/` into `dist-ext-chromium/`, `dist-ext-firefox/`, and `release/folio-pdf-{chromium,firefox}-ext.zip` (strips meta CSP so MV3 manifest CSP applies).
+- `scripts/inspect-pdf-annots.mjs` — CLI to inspect `/Annots` dictionaries of edited PDFs.
 - `scripts/generate-sample-pdf.mjs` — Generates `samples/welcome.pdf` with native annotations.
-- `scripts/postbuild-electron.mjs` — Writes `dist-electron/package.json` (`{ "type": "commonjs" }`) for Electron CJS loading.
 - `samples/welcome.pdf` — 3-page sample PDF with 1 native `/Highlight` and 1 native `/Ink` annotation.
-- `electron/fileService.ts` — Pure Node.js atomic in-place PDF reader/writer (`fsync` + `rename` + `FileConflictError`).
-- `electron/main.ts` / `electron/preload.ts` — Sandboxed Electron window, main-frame IPC checks, session file grants, CLI opening, close-flush guard and `pdf:open-drop` through preload `openDrop(File)`.
 - `src/types/annotations.ts` — Annotation models (`SIDE_MARGIN_PT`, `ThemeMode`, `ToolMode`, `ShapeAnnotation`, `NoteAnnotation`, `TextAnnotation`, `ImageAnnotation`, `HighlightAnnotation`, `InkAnnotation`) + light ink swatch for dark gray side gutters.
 - `src/types/tabs.ts` — Multi-tab state (`PdfTabState`, `HistorySnapshot`, `preFitZoom`, per-tab `settings: DocumentSettings`, cached `outline` & `metadata`).
-- `src/types/electron.d.ts` — Typed `window.edgePdf` bridge.
 - `src/core/base64.ts` — Pure chunked Uint8Array <-> Base64 helpers shared by `fileAdapter` and `/Stamp` image serialization.
 - `src/core/coords.ts` — Zoom clamping, `computeFocalScroll`, centered-page `computeCenteredPageFocalScroll` (supporting distinct `oldPadLeft`), `computeZoomPreviewTransform` (zero-snap GPU zoom preview), PDF 72-DPI transforms, `mergeLineRects`, `screenRectToPdfQuad`.
 - `src/core/spoilerCovers.ts` — Lightweight study spoiler-cover state/geometry/persistence (`edgeflow.spoilerCovers.v1`, `#303030` default, curtain mode, move/edge-resize clamping).
@@ -49,9 +49,11 @@ Read this file first in any new session. It is the single source of truth for fi
 - `src/core/shapeGeometry.ts` — Shape hit-testing, move/8-handle resize, 45° line snap, `straightLinePoints` (Shift+Pen).
 - `src/core/textSelectionGuard.ts` — Clean-room PDF.js `.endOfContent` `selectionchange` boundary guard preventing drag-selection across empty page whitespace from selecting the whole PDF, plus NUL-byte copy sanitization.
 - `src/core/windowControls.ts` — Tauri v2 client-side window control bridge (`startWindowDrag`, `startWindowResize`, `minimizeWindow`, `toggleMaximizeWindow`, `setWindowAlwaysOnTop`, `resizeWindowPreset`, `centerWindow`, `closeWindow`).
-- `src/core/fileAdapter.ts` — Raw binary Tauri v2 IPC (`read_binary_file`, `save_pdf_in_place_raw`, `save_pdf_as_raw`), Electron IPC, Browser File System Access API, `decodeFileUriList` (`file://` drops), and dual Webview/Window drop subscription.
+- `src/core/fileAdapter.ts` — Unified adapter for Tauri v2 raw binary IPC, Browser File System Access API (with `readwrite` permission verification), opt-in IndexedDB persistent storage (`browser-idb`), `?src=` URL loader for browser extension context menus, `decodeFileUriList`, and drag-drop listeners.
+- `src/core/webStorage.ts` — Opt-in web/extension persistent storage (`folio.webStorageConsent.v1`, `navigator.storage.persist()`, `FileSystemFileHandle` permission check, IndexedDB `folio-pdf-web-storage` CRUD).
 - `src/main.tsx` / `src/index.css` — Full Dark & Light (`[data-theme='light']`) CSS variable system, integrated window title/tab bar + right-click window menu + 8-edge resize grips, Chapters/Metadata sidebar, loading overlay, strict `user-select` textLayer rules, transparent no-box margin text, `overflow-anchor: none` viewport, pixel-snapped bottom dock, responsive CSS.
 - `src/components/ConfirmExitDialog.tsx` — Exit/close confirmation modal for unsaved files (`Save & Exit`, `Don't Save`, `Cancel`) and saved tabs closed via `Ctrl+W` (`Close Tab`, `Cancel`).
+- `src/components/WebStorageDialog.tsx` — Opt-in persistent browser autosave prompt requesting `navigator.storage.persist()` permission on first edit in web/extension modes.
 - `src/components/ErrorBoundary.tsx` — Top-level crash recovery boundary preventing unhandled errors from blanking the window.
 - `src/components/LoadingOverlay.tsx` — Immediate PDF loading & progress screen with filename, stage, file size, and progress bar.
 - `src/components/PdfSidebar.tsx` — Collapsible left sidebar (`Ctrl+B`) with searchable recursive **Chapters** (TOC) tree (collapsed by default; expands only the clicked chapter, resets on tab switch) and **Info** (PDF metadata) inspector.
@@ -66,10 +68,10 @@ Read this file first in any new session. It is the single source of truth for fi
 - `src/components/PdfPageView.tsx` — `React.memo`-wrapped stacked PDF canvas (`AnnotationMode.DISABLE`, minimum 2× supersampled rasterization via `computePdfCanvasDpr` capped at 2.5× / 16.7M pixels, lazy mixed-orientation dimension reporting, deterministic offscreen surface & `page.cleanup()` release, 140 ms deferred `TextLayer`) + per-stroke `WeakMap` SVG path cache + rAF live ink/shape coalescing + expanded-gutter surfaces (`marginPt`) + `.endOfContent` selection guard + `ImageAnnotBox`/`TextAnnotBox`/`StickyNotePin`.
 - `src/components/SelectionPopover.tsx` — Floating mini-toolbar (`Highlight` swatches + `Copy`, and recolor/remove on existing highlights).
 - `src/App.tsx` — Multi-tab lifecycle, instant O(1) Page-1 open + original bytes from `pdfDoc.getData()` on save for evicted desktop PDFs of at least 64 MiB + delayed background worker hydration/TOC/metadata, off-thread 1500 ms debounced in-place autosave (`useObjectStreams: false`), per-PDF persisted reading/tool settings (`edgeflow.docSettings.v1`, flushed on close/unload), auto-return to Select after placing a Note or Shape, persisted Spoiler Covers (`Ctrl+Alt+H`, `Ctrl+Alt+U`), universal window-wide drag-and-drop, shortcuts (`Ctrl+B`, `Ctrl+W`, `Ctrl+Tab`, `V/H/D/T/S/N/I/E`).
-- `tests/` — Vitest suites (`fileService.test.ts`, `coords.test.ts`, `inkMath.test.ts`, `pdfSerializer.test.ts`, `pdfLoader.test.ts`, `fileAdapter.test.ts`, `preferencesAndMeta.test.ts`, `shapeGeometry.test.ts`, `spoilerCovers.test.ts`, `stress.test.ts`).
-- `src-tauri/` — Tauri v2 native Rust shell (`folio-pdf` / `folio_pdf_lib`): `Cargo.toml`, `tauri.conf.json` (`decorations: false`), `capabilities/default.json` (`core:window:allow-*`), `src/main.rs` (native GPU-composited entry), `src/lib.rs` (session file grants, borrowed raw IPC bodies, close-flush guard, `app_handle().emit` drag-drop), `src/file_service.rs` (`stat_pdf_file`, `read_raw_bytes`, atomic `temp -> sync_all -> rename` + mtime conflict + Rust tests), `icons/`.
+- `tests/` — Vitest suites (`coords.test.ts`, `inkMath.test.ts`, `pdfLoader.test.ts`, `pdfSerializer.test.ts`, `fileAdapter.test.ts`, `preferencesAndMeta.test.ts`, `shapeGeometry.test.ts`, `spoilerCovers.test.ts`, `webStorage.test.ts`, `stress.test.ts`).
+- `src-tauri/` — Tauri v2 native Rust shell (`folio-pdf` / `folio_pdf_lib`, `io.github.indeedsunil.foliopdf`, `targets: "all"`): `Cargo.toml` (`GPL-3.0-only`), `tauri.conf.json` (`decorations: false`), `capabilities/default.json` (`core:window:allow-*`), `src/main.rs` (native GPU-composited entry), `src/lib.rs` (session file grants, borrowed raw IPC bodies, close-flush guard, `app_handle().emit` drag-drop), `src/file_service.rs` (`stat_pdf_file`, `read_raw_bytes`, atomic `temp -> sync_all -> rename` + mtime conflict + Rust tests), `icons/` (`16`, `32`, `48`, `128`, `128@2x`, `icon.png`, `icon.ico`, `icon.icns`).
 - `scripts/run-tauri.mjs` — Runs `cargo`/`tauri` with `RUSTUP_HOME`/`CARGO_HOME`/`XDG_CACHE_HOME` pinned to `./.toolchain/` (workspace-local Rust, gitignored).
-- `scripts/generate-icons.mjs` — Generates `src-tauri/icons/*` with zero dependencies.
+- `scripts/generate-icons.mjs` — Generates all Tauri & browser-extension icons (`PNG`, `ICO`, `ICNS`) with zero dependencies.
 
 ## Data Model & Critical Invariants
 1. **Canonical Coordinate Space:** All stored annotation coordinates (`quads`, `strokes`) MUST be in **PDF user-space points (72 DPI, origin at bottom-left of each unscaled page)** so zoom/DPI changes never drift annotations.
@@ -79,15 +81,14 @@ Read this file first in any new session. It is the single source of truth for fi
 
 ## Commands
 - `npm run dev` — Vite web dev server (`http://localhost:5173`).
-- `npm run dev:electron` — Build Electron main/preload + launch Vite + Electron window.
-- `npm run build` — Production build (`dist/` + `dist-electron/`).
-- `npm run pack:portable` — Package portable output into `release/`.
+- `npm run build:web` — Production static web bundle (`dist/`).
+- `npm run build:extensions` — Build Chromium & Firefox MV3 extensions (`dist-ext-*/` & `release/*.zip`).
 - `npm run tauri:test` — Rust unit tests for `src-tauri/` (uses `./.toolchain/`).
 - `npm run tauri:dev` — Tauri dev window.
-- `npm run tauri:build` — Release binary + Linux AppImage in `src-tauri/target/release/bundle/appimage/`.
-- `npm run typecheck` — Strict TypeScript checks for web + Electron.
+- `npm run tauri:build:appimage` — Release binary + Linux AppImage in `src-tauri/target/release/bundle/appimage/`.
+- `npm run typecheck` — Strict TypeScript check (`tsc --noEmit`).
 - `npm test` — Run all Vitest suites. Use Node 22.12+ on the 22.x line, 24.x or 26+.
-- `npm run test:electron` — Build and run the desktop smoke test in a graphical session. Append `-- --large` to exercise the large-document path.
+- `npm run gen-icons` — Generate desktop & extension icons (`PNG`, `ICO`, `ICNS`).
 - `npm run gen-sample` — Generate `samples/welcome.pdf`.
 - `npm run inspect-pdf -- <file.pdf>` — Inspect PDF `/Annots` dictionaries.
 
@@ -108,4 +109,4 @@ Read this file first in any new session. It is the single source of truth for fi
 - [x] M6.9: UX polish — collapsed-by-default Chapters outline (single-chapter expand), one-shot tab-scoped chapter jump fix, per-PDF persisted settings (`edgeflow.docSettings.v1`, LRU 200), and auto-return to Select tool after placing one Note or Shape (Complete)
 - [x] M6.10: Dark/Light theme, borderless theme-adaptive margin text, smooth zero-snap centered zoom (`computeZoomPreviewTransform`), WebKit2GTK vector font paths + bundled CMaps/standard fonts (fixes `☒` tofu glyphs), 2× minimum PDF supersampling for crisp text, and `Ctrl+W` close-tab confirmation (Complete)
 - [x] M6.11: Save integrity, desktop file and renderer isolation, annotation validation, worker cleanup, lazy serializer fallback, dependency updates and desktop smoke tests.
-- [ ] M7: Browser MV3 extension target & extended annotation tools (Ctrl+F search, thumbnails)
+- [x] M7: Open-source GPL-3.0 release — removed Electron, web app with opt-in persistent IndexedDB storage & permission dialog, Chromium & Firefox MV3 extensions, cross-platform GitHub Actions CI/Release/Pages workflows, `CONTRIBUTING.md` & hosting guide (Complete)

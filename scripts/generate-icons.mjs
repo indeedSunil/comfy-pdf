@@ -212,21 +212,51 @@ function encodeIco(entries) {
   return Buffer.concat([header, ...dirEntries, ...entries.map((e) => e.png)]);
 }
 
+function encodeIcns(entries) {
+  // Apple ICNS container embedding PNG-encoded icon chunks (supported on macOS 10.7+)
+  // ic07 = 128x128, ic08 = 256x256, ic09 = 512x512
+  const chunks = [];
+  let bodyLen = 0;
+  for (const { type, png } of entries) {
+    const header = Buffer.alloc(8);
+    header.write(type, 0, 4, 'ascii');
+    header.writeUInt32BE(8 + png.length, 4);
+    chunks.push(header, png);
+    bodyLen += 8 + png.length;
+  }
+  const fileHeader = Buffer.alloc(8);
+  fileHeader.write('icns', 0, 4, 'ascii');
+  fileHeader.writeUInt32BE(8 + bodyLen, 4);
+  return Buffer.concat([fileHeader, ...chunks]);
+}
+
 fs.mkdirSync(outDir, { recursive: true });
 
+const png16 = renderEdgeFlowIcon(16);
 const png32 = renderEdgeFlowIcon(32);
+const png48 = renderEdgeFlowIcon(48);
 const png128 = renderEdgeFlowIcon(128);
 const png256 = renderEdgeFlowIcon(256);
 const png512 = renderEdgeFlowIcon(512);
 const ico = encodeIco([
+  { size: 16, png: png16 },
   { size: 32, png: png32 },
+  { size: 48, png: png48 },
   { size: 256, png: png256 },
 ]);
+const icns = encodeIcns([
+  { type: 'ic07', png: png128 },
+  { type: 'ic08', png: png256 },
+  { type: 'ic09', png: png512 },
+]);
 
+fs.writeFileSync(path.join(outDir, '16x16.png'), png16);
 fs.writeFileSync(path.join(outDir, '32x32.png'), png32);
+fs.writeFileSync(path.join(outDir, '48x48.png'), png48);
 fs.writeFileSync(path.join(outDir, '128x128.png'), png128);
 fs.writeFileSync(path.join(outDir, '128x128@2x.png'), png256);
 fs.writeFileSync(path.join(outDir, 'icon.png'), png512);
 fs.writeFileSync(path.join(outDir, 'icon.ico'), ico);
+fs.writeFileSync(path.join(outDir, 'icon.icns'), icns);
 
-console.log('Generated Tauri icons in', outDir);
+console.log('Generated Tauri & extension icons in', outDir);
