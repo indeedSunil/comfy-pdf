@@ -11,10 +11,17 @@ import {
 import { writeAnnotationsToPdf } from '../src/core/pdfSerializer';
 import { hasPotentialEditableAnnotations } from '../src/core/pdfSerializerClient';
 import {
+  DOCUMENT_SETTINGS_STORAGE_KEY,
+  getDefaultDocumentSettings,
   getDefaultPreferences,
+  getDocumentSettingsKey,
+  loadDocumentSettings,
   loadPreferences,
+  MAX_DOCUMENT_SETTINGS_ENTRIES,
   PREFERENCES_STORAGE_KEY,
+  saveDocumentSettings,
   savePreferences,
+  type DocumentSettings,
   type UserPreferences,
 } from '../src/core/preferences';
 
@@ -98,6 +105,99 @@ describe('preferences persistence & validation', () => {
     expect(loaded.eraserSize).toBe(defaults.eraserSize);
     expect(loaded.shapeStyle.kind).toBe('line');
     expect(loaded.shapeStyle.strokeWidth).toBe(2.5);
+  });
+});
+
+describe('per-PDF document settings persistence', () => {
+  it('keys entries by filePath when available and falls back to fileName', () => {
+    expect(getDocumentSettingsKey('/home/linus/notes.pdf', 'notes.pdf')).toBe(
+      'path:/home/linus/notes.pdf'
+    );
+    expect(getDocumentSettingsKey(null, 'welcome.pdf')).toBe('name:welcome.pdf');
+  });
+
+  it('persists settings per PDF without leaking across different PDFs', () => {
+    const store = new MemoryStorage();
+    const keyA = getDocumentSettingsKey('/books/a.pdf', 'a.pdf');
+    const keyB = getDocumentSettingsKey('/books/b.pdf', 'b.pdf');
+
+    const settingsA: DocumentSettings = {
+      ...getDefaultDocumentSettings(),
+      zoom: 1.75,
+      currentPage: 42,
+      scrollLeft: 18,
+      scrollTop: 12450,
+      sideMarginsExpanded: true,
+      sidebarOpen: true,
+      sidebarTab: 'info',
+      highlightColor: '#6EE7B7',
+      inkColor: '#4CC2FF',
+      inkWidth: 4,
+      eraserMode: 'partial',
+      eraserSize: 22,
+      noteColor: '#FBCFE8',
+      updatedAt: 1000,
+    };
+
+    saveDocumentSettings(keyA, settingsA, store);
+
+    const loadedA = loadDocumentSettings(keyA, store);
+    expect(loadedA).toEqual(settingsA);
+    expect(loadDocumentSettings(keyB, store)).toBeNull();
+  });
+
+  it('sanitizes out-of-range fields and safely ignores malformed JSON', () => {
+    const store = new MemoryStorage();
+    store.setItem(DOCUMENT_SETTINGS_STORAGE_KEY, '{corrupt');
+    expect(loadDocumentSettings('path:/a.pdf', store)).toBeNull();
+
+    store.setItem(
+      DOCUMENT_SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        'path:/a.pdf': {
+          zoom: 99,
+          currentPage: -3,
+          scrollLeft: -10,
+          scrollTop: 'bad',
+          inkColor: 'invalid',
+          inkWidth: 0,
+          eraserSize: 999,
+          shapeStyle: { kind: 'line', strokeWidth: 0 },
+        },
+      })
+    );
+
+    const defaults = getDefaultDocumentSettings();
+    const loaded = loadDocumentSettings('path:/a.pdf', store);
+    expect(loaded).not.toBeNull();
+    expect(loaded?.zoom).toBe(4);
+    expect(loaded?.currentPage).toBeUndefined();
+    expect(loaded?.scrollLeft).toBeUndefined();
+    expect(loaded?.scrollTop).toBeUndefined();
+    expect(loaded?.inkColor).toBe(defaults.inkColor);
+    expect(loaded?.inkWidth).toBe(defaults.inkWidth);
+    expect(loaded?.eraserSize).toBe(defaults.eraserSize);
+    expect(loaded?.shapeStyle.kind).toBe('line');
+    expect(loaded?.shapeStyle.strokeWidth).toBe(2.5);
+  });
+
+  it('evicts the oldest entries when exceeding MAX_DOCUMENT_SETTINGS_ENTRIES', () => {
+    const store = new MemoryStorage();
+    const base = getDefaultDocumentSettings();
+
+    for (let i = 1; i <= MAX_DOCUMENT_SETTINGS_ENTRIES + 5; i += 1) {
+      saveDocumentSettings(`path:/doc-${i}.pdf`, { ...base, currentPage: i, updatedAt: i }, store);
+    }
+
+    // Oldest 5 entries should be evicted
+    for (let i = 1; i <= 5; i += 1) {
+      expect(loadDocumentSettings(`path:/doc-${i}.pdf`, store)).toBeNull();
+    }
+    // Newest entries remain intact
+    expect(loadDocumentSettings(`path:/doc-6.pdf`, store)?.currentPage).toBe(6);
+    expect(
+      loadDocumentSettings(`path:/doc-${MAX_DOCUMENT_SETTINGS_ENTRIES + 5}.pdf`, store)?.currentPage
+    ).toBe(MAX_DOCUMENT_SETTINGS_ENTRIES + 5);
   });
 });
 

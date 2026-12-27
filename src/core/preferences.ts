@@ -11,8 +11,11 @@ import {
   type ToolMode,
 } from '../types/annotations';
 import type { SidebarTab } from '../components/PdfSidebar';
+import { MAX_ZOOM, MIN_ZOOM } from './coords';
 
 export const PREFERENCES_STORAGE_KEY = 'edgeflow.preferences.v1';
+export const DOCUMENT_SETTINGS_STORAGE_KEY = 'edgeflow.docSettings.v1';
+export const MAX_DOCUMENT_SETTINGS_ENTRIES = 200;
 const LEGACY_TOOLBAR_POS_KEY = 'edgeflow.toolbarPosition';
 const LEGACY_SIDE_MARGINS_KEY = 'edgeflow.sideMargins';
 
@@ -33,6 +36,25 @@ export interface UserPreferences {
   sidebarTab: SidebarTab;
 }
 
+export interface DocumentSettings {
+  zoom?: number;
+  currentPage?: number;
+  scrollLeft?: number;
+  scrollTop?: number;
+  sideMarginsExpanded: boolean;
+  sidebarOpen: boolean;
+  sidebarTab: SidebarTab;
+  highlightColor: string;
+  inkColor: string;
+  inkWidth: number;
+  eraserMode: EraserMode;
+  eraserSize: number;
+  textStyle: TextStyleConfig;
+  shapeStyle: ShapeStyleConfig;
+  noteColor: string;
+  updatedAt?: number;
+}
+
 const VALID_TOOLS = new Set<ToolMode>([
   'select',
   'highlight',
@@ -49,9 +71,11 @@ function isHexColor(val: unknown): val is string {
   return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val);
 }
 
-export function getDefaultPreferences(): UserPreferences {
+export function getDefaultDocumentSettings(): DocumentSettings {
   return {
-    toolMode: 'select',
+    sideMarginsExpanded: false,
+    sidebarOpen: false,
+    sidebarTab: 'chapters',
     highlightColor: HIGHLIGHT_COLORS[0].hex,
     inkColor: INK_COLORS[1].hex,
     inkWidth: 2.5,
@@ -72,11 +96,157 @@ export function getDefaultPreferences(): UserPreferences {
       strokeWidth: 2.5,
     },
     noteColor: NOTE_COLORS[0].hex,
+  };
+}
+
+export function getDocumentSettingsKey(filePath: string | null, fileName: string): string {
+  return filePath ? `path:${filePath}` : `name:${fileName}`;
+}
+
+function sanitizeDocumentFields(
+  parsed: Record<string, unknown>,
+  defaults: DocumentSettings
+): DocumentSettings {
+  const highlightColor = isHexColor(parsed.highlightColor)
+    ? parsed.highlightColor
+    : defaults.highlightColor;
+
+  const inkColor = isHexColor(parsed.inkColor) ? parsed.inkColor : defaults.inkColor;
+
+  const inkWidth =
+    typeof parsed.inkWidth === 'number' &&
+    Number.isFinite(parsed.inkWidth) &&
+    parsed.inkWidth >= 0.5 &&
+    parsed.inkWidth <= 24
+      ? parsed.inkWidth
+      : defaults.inkWidth;
+
+  const eraserMode: EraserMode =
+    parsed.eraserMode === 'partial' || parsed.eraserMode === 'stroke'
+      ? parsed.eraserMode
+      : defaults.eraserMode;
+
+  const eraserSize =
+    typeof parsed.eraserSize === 'number' &&
+    Number.isFinite(parsed.eraserSize) &&
+    parsed.eraserSize >= 4 &&
+    parsed.eraserSize <= 64
+      ? parsed.eraserSize
+      : defaults.eraserSize;
+
+  const rawText =
+    parsed.textStyle && typeof parsed.textStyle === 'object'
+      ? (parsed.textStyle as Record<string, unknown>)
+      : {};
+  const textStyle: TextStyleConfig = {
+    fontFamily: VALID_FONTS.has(rawText.fontFamily as TextFontFamily)
+      ? (rawText.fontFamily as TextFontFamily)
+      : defaults.textStyle.fontFamily,
+    fontSize:
+      typeof rawText.fontSize === 'number' &&
+      Number.isFinite(rawText.fontSize) &&
+      rawText.fontSize >= 8 &&
+      rawText.fontSize <= 72
+        ? rawText.fontSize
+        : defaults.textStyle.fontSize,
+    color: isHexColor(rawText.color) ? rawText.color : defaults.textStyle.color,
+    bold: typeof rawText.bold === 'boolean' ? rawText.bold : defaults.textStyle.bold,
+    italic: typeof rawText.italic === 'boolean' ? rawText.italic : defaults.textStyle.italic,
+    underline:
+      typeof rawText.underline === 'boolean' ? rawText.underline : defaults.textStyle.underline,
+  };
+
+  const rawShape =
+    parsed.shapeStyle && typeof parsed.shapeStyle === 'object'
+      ? (parsed.shapeStyle as Record<string, unknown>)
+      : {};
+  const shapeKind = VALID_SHAPES.has(rawShape.kind as ShapeKind)
+    ? (rawShape.kind as ShapeKind)
+    : defaults.shapeStyle.kind;
+  const shapeColor = isHexColor(rawShape.color) ? rawShape.color : defaults.shapeStyle.color;
+  const shapeFill =
+    rawShape.fillColor === 'transparent' || isHexColor(rawShape.fillColor)
+      ? (rawShape.fillColor as string)
+      : defaults.shapeStyle.fillColor;
+  const shapeStrokeWidth =
+    typeof rawShape.strokeWidth === 'number' &&
+    Number.isFinite(rawShape.strokeWidth) &&
+    rawShape.strokeWidth >= 0 &&
+    rawShape.strokeWidth <= 24
+      ? rawShape.strokeWidth
+      : defaults.shapeStyle.strokeWidth;
+  const shapeStyle: ShapeStyleConfig = {
+    kind: shapeKind,
+    color: shapeColor,
+    fillColor:
+      shapeStrokeWidth === 0 && shapeKind !== 'line' && shapeFill === 'transparent'
+        ? shapeColor
+        : shapeFill,
+    strokeWidth: shapeKind === 'line' && shapeStrokeWidth === 0 ? 2.5 : shapeStrokeWidth,
+  };
+
+  const noteColor = isHexColor(parsed.noteColor) ? parsed.noteColor : defaults.noteColor;
+  const sideMarginsExpanded =
+    typeof parsed.sideMarginsExpanded === 'boolean'
+      ? parsed.sideMarginsExpanded
+      : defaults.sideMarginsExpanded;
+  const sidebarOpen =
+    typeof parsed.sidebarOpen === 'boolean' ? parsed.sidebarOpen : defaults.sidebarOpen;
+  const sidebarTab: SidebarTab =
+    parsed.sidebarTab === 'info' || parsed.sidebarTab === 'chapters'
+      ? parsed.sidebarTab
+      : defaults.sidebarTab;
+
+  const result: DocumentSettings = {
+    sideMarginsExpanded,
+    sidebarOpen,
+    sidebarTab,
+    highlightColor,
+    inkColor,
+    inkWidth,
+    eraserMode,
+    eraserSize,
+    textStyle,
+    shapeStyle,
+    noteColor,
+  };
+
+  if (typeof parsed.zoom === 'number' && Number.isFinite(parsed.zoom)) {
+    result.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, parsed.zoom));
+  }
+  if (typeof parsed.currentPage === 'number' && Number.isFinite(parsed.currentPage) && parsed.currentPage >= 1) {
+    result.currentPage = Math.round(parsed.currentPage);
+  }
+  if (typeof parsed.scrollLeft === 'number' && Number.isFinite(parsed.scrollLeft) && parsed.scrollLeft >= 0) {
+    result.scrollLeft = parsed.scrollLeft;
+  }
+  if (typeof parsed.scrollTop === 'number' && Number.isFinite(parsed.scrollTop) && parsed.scrollTop >= 0) {
+    result.scrollTop = parsed.scrollTop;
+  }
+  if (typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)) {
+    result.updatedAt = parsed.updatedAt;
+  }
+
+  return result;
+}
+
+export function getDefaultPreferences(): UserPreferences {
+  const docDefaults = getDefaultDocumentSettings();
+  return {
+    toolMode: 'select',
+    highlightColor: docDefaults.highlightColor,
+    inkColor: docDefaults.inkColor,
+    inkWidth: docDefaults.inkWidth,
+    eraserMode: docDefaults.eraserMode,
+    eraserSize: docDefaults.eraserSize,
+    textStyle: docDefaults.textStyle,
+    shapeStyle: docDefaults.shapeStyle,
+    noteColor: docDefaults.noteColor,
     autosaveEnabled: true,
     toolbarPosition: 'top',
-    sideMarginsExpanded: false,
-    sidebarOpen: false,
-    sidebarTab: 'chapters',
+    sideMarginsExpanded: docDefaults.sideMarginsExpanded,
+    sidebarOpen: docDefaults.sidebarOpen,
+    sidebarTab: docDefaults.sidebarTab,
   };
 }
 
@@ -127,85 +297,20 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       ? (parsed.toolMode as ToolMode)
       : defaults.toolMode;
 
-    const highlightColor = isHexColor(parsed.highlightColor)
-      ? parsed.highlightColor
-      : defaults.highlightColor;
+    const doc = sanitizeDocumentFields(parsed, {
+      highlightColor: defaults.highlightColor,
+      inkColor: defaults.inkColor,
+      inkWidth: defaults.inkWidth,
+      eraserMode: defaults.eraserMode,
+      eraserSize: defaults.eraserSize,
+      textStyle: defaults.textStyle,
+      shapeStyle: defaults.shapeStyle,
+      noteColor: defaults.noteColor,
+      sideMarginsExpanded: defaults.sideMarginsExpanded,
+      sidebarOpen: defaults.sidebarOpen,
+      sidebarTab: defaults.sidebarTab,
+    });
 
-    const inkColor = isHexColor(parsed.inkColor) ? parsed.inkColor : defaults.inkColor;
-
-    const inkWidth =
-      typeof parsed.inkWidth === 'number' &&
-      Number.isFinite(parsed.inkWidth) &&
-      parsed.inkWidth >= 0.5 &&
-      parsed.inkWidth <= 24
-        ? parsed.inkWidth
-        : defaults.inkWidth;
-
-    const eraserMode: EraserMode =
-      parsed.eraserMode === 'partial' || parsed.eraserMode === 'stroke'
-        ? parsed.eraserMode
-        : defaults.eraserMode;
-
-    const eraserSize =
-      typeof parsed.eraserSize === 'number' &&
-      Number.isFinite(parsed.eraserSize) &&
-      parsed.eraserSize >= 4 &&
-      parsed.eraserSize <= 64
-        ? parsed.eraserSize
-        : defaults.eraserSize;
-
-    const rawText =
-      parsed.textStyle && typeof parsed.textStyle === 'object'
-        ? (parsed.textStyle as Record<string, unknown>)
-        : {};
-    const textStyle: TextStyleConfig = {
-      fontFamily: VALID_FONTS.has(rawText.fontFamily as TextFontFamily)
-        ? (rawText.fontFamily as TextFontFamily)
-        : defaults.textStyle.fontFamily,
-      fontSize:
-        typeof rawText.fontSize === 'number' &&
-        Number.isFinite(rawText.fontSize) &&
-        rawText.fontSize >= 8 &&
-        rawText.fontSize <= 72
-          ? rawText.fontSize
-          : defaults.textStyle.fontSize,
-      color: isHexColor(rawText.color) ? rawText.color : defaults.textStyle.color,
-      bold: typeof rawText.bold === 'boolean' ? rawText.bold : defaults.textStyle.bold,
-      italic: typeof rawText.italic === 'boolean' ? rawText.italic : defaults.textStyle.italic,
-      underline:
-        typeof rawText.underline === 'boolean' ? rawText.underline : defaults.textStyle.underline,
-    };
-
-    const rawShape =
-      parsed.shapeStyle && typeof parsed.shapeStyle === 'object'
-        ? (parsed.shapeStyle as Record<string, unknown>)
-        : {};
-    const shapeKind = VALID_SHAPES.has(rawShape.kind as ShapeKind)
-      ? (rawShape.kind as ShapeKind)
-      : defaults.shapeStyle.kind;
-    const shapeColor = isHexColor(rawShape.color) ? rawShape.color : defaults.shapeStyle.color;
-    const shapeFill =
-      rawShape.fillColor === 'transparent' || isHexColor(rawShape.fillColor)
-        ? (rawShape.fillColor as string)
-        : defaults.shapeStyle.fillColor;
-    const shapeStrokeWidth =
-      typeof rawShape.strokeWidth === 'number' &&
-      Number.isFinite(rawShape.strokeWidth) &&
-      rawShape.strokeWidth >= 0 &&
-      rawShape.strokeWidth <= 24
-        ? rawShape.strokeWidth
-        : defaults.shapeStyle.strokeWidth;
-    const shapeStyle: ShapeStyleConfig = {
-      kind: shapeKind,
-      color: shapeColor,
-      fillColor:
-        shapeStrokeWidth === 0 && shapeKind !== 'line' && shapeFill === 'transparent'
-          ? shapeColor
-          : shapeFill,
-      strokeWidth: shapeKind === 'line' && shapeStrokeWidth === 0 ? 2.5 : shapeStrokeWidth,
-    };
-
-    const noteColor = isHexColor(parsed.noteColor) ? parsed.noteColor : defaults.noteColor;
     const autosaveEnabled =
       typeof parsed.autosaveEnabled === 'boolean'
         ? parsed.autosaveEnabled
@@ -214,32 +319,22 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       parsed.toolbarPosition === 'bottom' || parsed.toolbarPosition === 'top'
         ? parsed.toolbarPosition
         : defaults.toolbarPosition;
-    const sideMarginsExpanded =
-      typeof parsed.sideMarginsExpanded === 'boolean'
-        ? parsed.sideMarginsExpanded
-        : defaults.sideMarginsExpanded;
-    const sidebarOpen =
-      typeof parsed.sidebarOpen === 'boolean' ? parsed.sidebarOpen : defaults.sidebarOpen;
-    const sidebarTab: SidebarTab =
-      parsed.sidebarTab === 'info' || parsed.sidebarTab === 'chapters'
-        ? parsed.sidebarTab
-        : defaults.sidebarTab;
 
     return {
       toolMode,
-      highlightColor,
-      inkColor,
-      inkWidth,
-      eraserMode,
-      eraserSize,
-      textStyle,
-      shapeStyle,
-      noteColor,
+      highlightColor: doc.highlightColor,
+      inkColor: doc.inkColor,
+      inkWidth: doc.inkWidth,
+      eraserMode: doc.eraserMode,
+      eraserSize: doc.eraserSize,
+      textStyle: doc.textStyle,
+      shapeStyle: doc.shapeStyle,
+      noteColor: doc.noteColor,
       autosaveEnabled,
       toolbarPosition,
-      sideMarginsExpanded,
-      sidebarOpen,
-      sidebarTab,
+      sideMarginsExpanded: doc.sideMarginsExpanded,
+      sidebarOpen: doc.sidebarOpen,
+      sidebarTab: doc.sidebarTab,
     };
   } catch {
     return defaults;
@@ -267,6 +362,102 @@ export function savePreferences(
 
   try {
     store.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore quota or disabled-storage errors
+  }
+}
+
+export function loadDocumentSettings(
+  docKey: string,
+  storage?: Pick<Storage, 'getItem'> | null
+): DocumentSettings | null {
+  if (!docKey) return null;
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+
+  if (!store) return null;
+
+  let rawJson: string | null = null;
+  try {
+    rawJson = store.getItem(DOCUMENT_SETTINGS_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+  if (!rawJson) return null;
+
+  try {
+    const map = JSON.parse(rawJson) as Record<string, unknown>;
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+    const entry = map[docKey];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    return sanitizeDocumentFields(entry as Record<string, unknown>, getDefaultDocumentSettings());
+  } catch {
+    return null;
+  }
+}
+
+export function saveDocumentSettings(
+  docKey: string,
+  settings: DocumentSettings,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null
+): void {
+  if (!docKey) return;
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+
+  if (!store) return;
+
+  let map: Record<string, DocumentSettings> = {};
+  try {
+    const raw = store.getItem(DOCUMENT_SETTINGS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        map = parsed as Record<string, DocumentSettings>;
+      }
+    }
+  } catch {
+    map = {};
+  }
+
+  map[docKey] = {
+    ...settings,
+    updatedAt: typeof settings.updatedAt === 'number' && Number.isFinite(settings.updatedAt)
+      ? settings.updatedAt
+      : Date.now(),
+  };
+
+  const keys = Object.keys(map);
+  if (keys.length > MAX_DOCUMENT_SETTINGS_ENTRIES) {
+    keys.sort((a, b) => (map[a]?.updatedAt ?? 0) - (map[b]?.updatedAt ?? 0));
+    const excess = keys.length - MAX_DOCUMENT_SETTINGS_ENTRIES;
+    for (let i = 0; i < excess; i += 1) {
+      delete map[keys[i]];
+    }
+  }
+
+  try {
+    store.setItem(DOCUMENT_SETTINGS_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Ignore quota or disabled-storage errors
   }

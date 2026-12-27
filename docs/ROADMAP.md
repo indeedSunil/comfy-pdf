@@ -75,6 +75,12 @@
 - [x] Lightweight built-in **Spoiler Cover** overlay (`spoilerCovers.ts`, `SpoilerCoverLayer.tsx`) inspired by `indeedSunil/spoiler-cover` (move, 8-edge resize, Lock, Click-Through, Curtain mode, Color/Opacity, `Ctrl+Alt+H`, `Ctrl+Alt+U`, `Esc`)
 - [x] Responsive toolbar wrapping fix across narrow/half-screen windows (`821px–1120px`), renamed app to **Folio PDF**, captured real screenshots (`docs/screenshots/`), wrote release `README.md`, and initialized Git repository
 
+## M6.9: Outline, Chapter Jump, Per-PDF Settings & Single-Placement Tool UX
+- [x] Chapters/Outline tree starts collapsed by default and expands only the clicked chapter (resets on tab switch)
+- [x] One-shot tab-scoped `jumpRequest` tracking (`lastHandledJumpSeqRef`) preventing chapter jumps from snapping back during later scrolling
+- [x] Per-PDF persisted settings (`edgeflow.docSettings.v1`, LRU 200) storing zoom, page, scroll position, side margins, sidebar state, and tool styles independently per file
+- [x] Auto-return to `select` (scrollable) tool after placing a single Sticky Note or Shape
+
 ## M7: Browser MV3 Extension & Future Enhancements (Postponed)
 - [ ] Add `extension/` Manifest V3 bundle reusing `src/` + File System Access API
 - [ ] Add Ctrl+F text search highlight and sidebar page thumbnails

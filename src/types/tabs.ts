@@ -2,6 +2,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { ActivePdfDocumentHandle } from '../core/fileAdapter';
 import type { PageSizePt } from '../core/pdfLoader';
 import type { PdfDocumentMetadata, PdfOutlineItem } from '../core/pdfMetadata';
+import type { DocumentSettings } from '../core/preferences';
 import type { Annotation, SaveStatus } from './annotations';
 
 export interface HistorySnapshot {
@@ -23,6 +24,7 @@ export interface PdfTabState {
   currentPage: number;
   scrollLeft: number;
   scrollTop: number;
+  settings: DocumentSettings;
   saveStatus: SaveStatus;
   editVersion: number;
   errorMessage: string | null;

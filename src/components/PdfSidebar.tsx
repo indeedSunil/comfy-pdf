@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronRight, Info, Search, X } from 'lucide-react';
 import {
   formatFileSize,
@@ -9,6 +9,7 @@ import {
 export type SidebarTab = 'chapters' | 'info';
 
 interface PdfSidebarProps {
+  tabKey: string;
   isOpen: boolean;
   activeTab: SidebarTab;
   onSelectTab: (tab: SidebarTab) => void;
@@ -67,9 +68,9 @@ interface OutlineTreeRowsProps {
   items: PdfOutlineItem[];
   depth: number;
   activeId: string | null;
-  collapsedIds: Set<string>;
+  expandedIds: Set<string>;
   forceExpand: boolean;
-  onToggleCollapse: (id: string) => void;
+  onToggleExpand: (id: string) => void;
   onJumpToPage: (pageNumber: number) => void;
 }
 
@@ -77,16 +78,16 @@ function OutlineTreeRows({
   items,
   depth,
   activeId,
-  collapsedIds,
+  expandedIds,
   forceExpand,
-  onToggleCollapse,
+  onToggleExpand,
   onJumpToPage,
 }: OutlineTreeRowsProps) {
   return (
     <>
       {items.map((item) => {
         const hasChildren = item.children.length > 0;
-        const isCollapsed = !forceExpand && collapsedIds.has(item.id);
+        const isExpanded = forceExpand || expandedIds.has(item.id);
         const isActive = item.id === activeId;
         return (
           <li key={item.id} className="toc-node">
@@ -98,13 +99,14 @@ function OutlineTreeRows({
                 <button
                   type="button"
                   className="toc-chevron-btn"
-                  aria-label={isCollapsed ? 'Expand chapter' : 'Collapse chapter'}
+                  aria-label={isExpanded ? 'Collapse chapter' : 'Expand chapter'}
+                  aria-expanded={isExpanded}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onToggleCollapse(item.id);
+                    onToggleExpand(item.id);
                   }}
                 >
-                  {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                  {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                 </button>
               ) : (
                 <span className="toc-chevron-spacer" aria-hidden="true" />
@@ -113,7 +115,7 @@ function OutlineTreeRows({
               <button
                 type="button"
                 className="toc-link-btn"
-                disabled={item.pageNumber === null}
+                disabled={item.pageNumber === null && !hasChildren}
                 title={
                   item.pageNumber !== null ? `${item.title} (Page ${item.pageNumber})` : item.title
                 }
@@ -121,7 +123,7 @@ function OutlineTreeRows({
                   if (item.pageNumber !== null) {
                     onJumpToPage(item.pageNumber);
                   } else if (hasChildren) {
-                    onToggleCollapse(item.id);
+                    onToggleExpand(item.id);
                   }
                 }}
               >
@@ -132,15 +134,15 @@ function OutlineTreeRows({
               </button>
             </div>
 
-            {hasChildren && !isCollapsed && (
+            {hasChildren && isExpanded && (
               <ul className="toc-sublist">
                 <OutlineTreeRows
                   items={item.children}
                   depth={depth + 1}
                   activeId={activeId}
-                  collapsedIds={collapsedIds}
+                  expandedIds={expandedIds}
                   forceExpand={forceExpand}
-                  onToggleCollapse={onToggleCollapse}
+                  onToggleExpand={onToggleExpand}
                   onJumpToPage={onJumpToPage}
                 />
               </ul>
@@ -153,6 +155,7 @@ function OutlineTreeRows({
 }
 
 export function PdfSidebar({
+  tabKey,
   isOpen,
   activeTab,
   onSelectTab,
@@ -164,7 +167,12 @@ export function PdfSidebar({
   onJumpToPage,
 }: PdfSidebarProps) {
   const [filterText, setFilterText] = useState('');
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setExpandedIds(new Set());
+    setFilterText('');
+  }, [tabKey]);
 
   const totalNodes = useMemo(() => countOutlineNodes(outline), [outline]);
   const visibleOutline = useMemo(
@@ -178,8 +186,8 @@ export function PdfSidebar({
 
   if (!isOpen) return null;
 
-  const handleToggleCollapse = (id: string) => {
-    setCollapsedIds((prev) => {
+  const handleToggleExpand = (id: string) => {
+    setExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
         next.delete(id);
@@ -275,9 +283,9 @@ export function PdfSidebar({
                 items={visibleOutline}
                 depth={0}
                 activeId={activeOutlineId}
-                collapsedIds={collapsedIds}
+                expandedIds={expandedIds}
                 forceExpand={filterText.trim().length > 0}
-                onToggleCollapse={handleToggleCollapse}
+                onToggleExpand={handleToggleExpand}
                 onJumpToPage={onJumpToPage}
               />
             </ul>

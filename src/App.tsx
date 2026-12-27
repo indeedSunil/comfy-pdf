@@ -35,7 +35,16 @@ import {
   readAnnotationsOffThread,
   writeAnnotationsOffThread,
 } from './core/pdfSerializerClient';
-import { loadPreferences, savePreferences } from './core/preferences';
+import {
+  getDefaultDocumentSettings,
+  getDefaultPreferences,
+  getDocumentSettingsKey,
+  loadDocumentSettings,
+  loadPreferences,
+  saveDocumentSettings,
+  savePreferences,
+  type DocumentSettings,
+} from './core/preferences';
 import {
   createDefaultCover,
   loadSpoilerCovers,
@@ -67,7 +76,9 @@ import {
 import type { HistorySnapshot, PdfTabState } from './types/tabs';
 
 const AUTOSAVE_DEBOUNCE_MS = 1500;
+const SETTINGS_SAVE_DEBOUNCE_MS = 350;
 const MAX_UNDO_HISTORY = 100;
+const DEFAULT_DOC_SETTINGS: DocumentSettings = getDefaultDocumentSettings();
 // Desktop files >= 64 MB stream from disk on save instead of pinning duplicate buffers in JS heap
 const LARGE_DISK_STREAM_THRESHOLD_BYTES = 64 * 1024 * 1024;
 
@@ -94,6 +105,7 @@ interface TabRuntime {
   inFlightPromise: Promise<boolean> | null;
   resaveRequested: boolean;
   autosaveTimer: number | null;
+  settingsSaveTimer: number | null;
   pendingAutosaveAfterDraw: boolean;
 }
 
@@ -114,7 +126,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export default function App() {
   const [tabs, setTabs] = useState<PdfTabState[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
-  const [jumpRequest, setJumpRequest] = useState<{ page: number; seq: number } | null>(null);
+  const [jumpRequest, setJumpRequest] = useState<{ tabId: string; page: number; seq: number } | null>(null);
   const [imageSelectionRequest, setImageSelectionRequest] = useState<{
     id: string;
     seq: number;
@@ -131,26 +143,14 @@ export default function App() {
   >(null);
   const recentDropRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
 
-  // Persisted tool, dock, sidebar & autosave preferences
+  // Global app-chrome preferences (dock layout & autosave toggle)
   const [initialPrefs] = useState(loadPreferences);
   const [autosaveEnabled, setAutosaveEnabled] = useState<boolean>(initialPrefs.autosaveEnabled);
   const [toolbarPosition, setToolbarPosition] = useState<ToolbarPosition>(
     initialPrefs.toolbarPosition
   );
-  const [sideMarginsExpanded, setSideMarginsExpanded] = useState<boolean>(
-    initialPrefs.sideMarginsExpanded
-  );
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(initialPrefs.sidebarOpen);
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(initialPrefs.sidebarTab);
-  const [toolMode, setToolMode] = useState<ToolMode>(initialPrefs.toolMode);
-  const [highlightColor, setHighlightColor] = useState<string>(initialPrefs.highlightColor);
-  const [inkColor, setInkColor] = useState<string>(initialPrefs.inkColor);
-  const [inkWidth, setInkWidth] = useState<number>(initialPrefs.inkWidth);
-  const [eraserMode, setEraserMode] = useState<EraserMode>(initialPrefs.eraserMode);
-  const [eraserSize, setEraserSize] = useState<number>(initialPrefs.eraserSize);
-  const [textStyle, setTextStyle] = useState<TextStyleConfig>(initialPrefs.textStyle);
-  const [shapeStyle, setShapeStyle] = useState<ShapeStyleConfig>(initialPrefs.shapeStyle);
-  const [noteColor, setNoteColor] = useState<string>(initialPrefs.noteColor);
+  // Active interaction mode always starts in Select/Scroll rather than getting stuck on a tool
+  const [toolMode, setToolMode] = useState<ToolMode>('select');
 
   // Lightweight local-only Spoiler Cover state (never mutates PDF bytes or triggers autosave)
   const [initialSpoilerState] = useState(loadSpoilerCovers);
@@ -167,37 +167,11 @@ export default function App() {
 
   useEffect(() => {
     savePreferences({
-      toolMode,
-      highlightColor,
-      inkColor,
-      inkWidth,
-      eraserMode,
-      eraserSize,
-      textStyle,
-      shapeStyle,
-      noteColor,
+      ...getDefaultPreferences(),
       autosaveEnabled,
       toolbarPosition,
-      sideMarginsExpanded,
-      sidebarOpen,
-      sidebarTab,
     });
-  }, [
-    toolMode,
-    highlightColor,
-    inkColor,
-    inkWidth,
-    eraserMode,
-    eraserSize,
-    textStyle,
-    shapeStyle,
-    noteColor,
-    autosaveEnabled,
-    toolbarPosition,
-    sideMarginsExpanded,
-    sidebarOpen,
-    sidebarTab,
-  ]);
+  }, [autosaveEnabled, toolbarPosition]);
 
   // Synchronous per-tab state & runtime maps (never overwritten in render body)
   const tabsRef = useRef<Map<string, PdfTabState>>(new Map());
@@ -211,6 +185,7 @@ export default function App() {
   const lastEraseGestureIdRef = useRef<string | null>(null);
 
   const activeTab = tabs.find((t) => t.tabId === activeTabId) ?? null;
+  const activeDocSettings = activeTab?.settings ?? DEFAULT_DOC_SETTINGS;
 
   const getOrCreateRuntime = (tabId: string): TabRuntime => {
     let rt = tabRuntimeRef.current.get(tabId);
@@ -220,6 +195,7 @@ export default function App() {
         inFlightPromise: null,
         resaveRequested: false,
         autosaveTimer: null,
+        settingsSaveTimer: null,
         pendingAutosaveAfterDraw: false,
       };
       tabRuntimeRef.current.set(tabId, rt);
@@ -259,6 +235,58 @@ export default function App() {
       rt.autosaveTimer = null;
     }
   }, []);
+
+  const clearTabSettingsTimer = useCallback((tabId: string) => {
+    const rt = tabRuntimeRef.current.get(tabId);
+    if (rt && rt.settingsSaveTimer !== null) {
+      window.clearTimeout(rt.settingsSaveTimer);
+      rt.settingsSaveTimer = null;
+    }
+  }, []);
+
+  const persistTabSettingsNow = useCallback(
+    (tabId: string) => {
+      clearTabSettingsTimer(tabId);
+      const tab = tabsRef.current.get(tabId);
+      if (!tab) return;
+      const docKey = getDocumentSettingsKey(tab.docHandle.filePath, tab.docHandle.fileName);
+      saveDocumentSettings(docKey, {
+        ...tab.settings,
+        zoom: tab.zoom,
+        currentPage: tab.currentPage,
+        scrollLeft: tab.scrollLeft,
+        scrollTop: tab.scrollTop,
+      });
+    },
+    [clearTabSettingsTimer]
+  );
+
+  const schedulePersistTabSettings = useCallback(
+    (tabId: string) => {
+      const rt = getOrCreateRuntime(tabId);
+      clearTabSettingsTimer(tabId);
+      rt.settingsSaveTimer = window.setTimeout(() => {
+        rt.settingsSaveTimer = null;
+        persistTabSettingsNow(tabId);
+      }, SETTINGS_SAVE_DEBOUNCE_MS);
+    },
+    [clearTabSettingsTimer, persistTabSettingsNow]
+  );
+
+  const updateActiveTabSettings = useCallback(
+    (updater: (prev: DocumentSettings) => DocumentSettings) => {
+      const tabId = activeTabIdRef.current;
+      if (!tabId) return;
+      const updated = commitTabState(tabId, (prev) => ({
+        ...prev,
+        settings: updater(prev.settings),
+      }));
+      if (updated) {
+        persistTabSettingsNow(tabId);
+      }
+    },
+    [commitTabState, persistTabSettingsNow]
+  );
 
   const performSaveTabInPlace = useCallback(
     async (tabId: string, force = false): Promise<boolean> => {
@@ -391,6 +419,9 @@ export default function App() {
   // Host close-window confirmation guard across all open tabs (Electron & Tauri)
   useEffect(() => {
     return subscribeHostCloseRequest(() => {
+      for (const tabId of tabsRef.current.keys()) {
+        persistTabSettingsNow(tabId);
+      }
       const unsaved = Array.from(tabsRef.current.values()).filter(isTabUnsaved);
       if (unsaved.length === 0) {
         confirmHostWindowClose();
@@ -401,12 +432,15 @@ export default function App() {
         fileNames: unsaved.map((t) => t.docHandle.fileName),
       });
     });
-  }, []);
+  }, [persistTabSettingsNow]);
 
   // Browser fallback unload confirmation when running in a standard browser tab
   useEffect(() => {
     if (isElectronRuntime() || isTauriRuntime()) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      for (const tabId of tabsRef.current.keys()) {
+        persistTabSettingsNow(tabId);
+      }
       for (const tab of tabsRef.current.values()) {
         if (isTabUnsaved(tab)) {
           e.preventDefault();
@@ -417,19 +451,20 @@ export default function App() {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, []);
+  }, [persistTabSettingsNow]);
 
   // Cleanup all PDFDocumentProxies, dedicated workers, and timers on unmount
   useEffect(() => {
     return () => {
       for (const [tabId, tab] of tabsRef.current.entries()) {
         clearTabAutosaveTimer(tabId);
+        persistTabSettingsNow(tabId);
         void destroyPdfDocument(tab.pdfDoc);
       }
       tabsRef.current.clear();
       tabRuntimeRef.current.clear();
     };
-  }, [clearTabAutosaveTimer]);
+  }, [clearTabAutosaveTimer, persistTabSettingsNow]);
 
   const beginFileReadProgress = useCallback(
     (info: { fileName: string; sizeBytes?: number }) => {
@@ -503,6 +538,22 @@ export default function App() {
             )
           : 1.2;
 
+      const docKey = getDocumentSettingsKey(handle.filePath, handle.fileName);
+      const savedSettings = loadDocumentSettings(docKey);
+      const initialDocSettings: DocumentSettings = savedSettings
+        ? { ...savedSettings }
+        : getDefaultDocumentSettings();
+      const restoredZoom =
+        savedSettings?.zoom !== undefined ? clampZoom(savedSettings.zoom) : defaultZoom;
+      const restoredPage =
+        savedSettings?.currentPage !== undefined
+          ? Math.max(1, Math.min(Math.max(1, sizes.length), Math.round(savedSettings.currentPage)))
+          : 1;
+      const restoredScrollLeft =
+        savedSettings?.scrollLeft !== undefined ? Math.max(0, savedSettings.scrollLeft) : 0;
+      const restoredScrollTop =
+        savedSettings?.scrollTop !== undefined ? Math.max(0, savedSettings.scrollTop) : 0;
+
       const rawBytes = handle.bytes;
       const evictIdleBuffer = canStreamHandleFromDisk(handle.filePath, sizeBytes);
 
@@ -520,11 +571,12 @@ export default function App() {
         deletedKeys: [],
         undoStack: [],
         redoStack: [],
-        zoom: defaultZoom,
+        zoom: restoredZoom,
         preFitZoom: null,
-        currentPage: 1,
-        scrollLeft: 0,
-        scrollTop: 0,
+        currentPage: restoredPage,
+        scrollLeft: restoredScrollLeft,
+        scrollTop: restoredScrollTop,
+        settings: initialDocSettings,
         saveStatus: 'idle',
         editVersion: 0,
         errorMessage: null,
@@ -537,6 +589,7 @@ export default function App() {
       tabsRef.current.set(tabId, newTab);
       getOrCreateRuntime(tabId);
       activeTabIdRef.current = tabId;
+      setToolMode('select');
       setTabs(Array.from(tabsRef.current.values()));
       setActiveTabId(tabId);
       setLoadingState(null);
@@ -784,6 +837,7 @@ export default function App() {
         annotations: [...curr.annotations, annot],
         deletedKeys: curr.deletedKeys,
       }));
+      setToolMode('select');
     },
     [applyActiveTabMutation]
   );
@@ -839,6 +893,7 @@ export default function App() {
         annotations: [...curr.annotations, annot],
         deletedKeys: curr.deletedKeys,
       }));
+      setToolMode('select');
     },
     [applyActiveTabMutation]
   );
@@ -1339,6 +1394,7 @@ export default function App() {
             saveStatus: noNewerEdits ? 'saved' : 'dirty',
           };
         });
+        persistTabSettingsNow(tabId);
         return true;
       } catch (err) {
         commitTabState(tabId, (prev) => ({
@@ -1349,7 +1405,7 @@ export default function App() {
         return false;
       }
     },
-    [clearTabAutosaveTimer, commitTabState]
+    [clearTabAutosaveTimer, commitTabState, persistTabSettingsNow]
   );
 
   const handleSaveAs = useCallback(async () => {
@@ -1367,6 +1423,7 @@ export default function App() {
   const finalizeCloseTab = useCallback(
     (tabId: string) => {
       clearTabAutosaveTimer(tabId);
+      persistTabSettingsNow(tabId);
       const allIds = Array.from(tabsRef.current.keys());
       const idx = allIds.indexOf(tabId);
 
@@ -1388,7 +1445,7 @@ export default function App() {
       }
       syncDirtyFlagToHost();
     },
-    [clearTabAutosaveTimer, syncDirtyFlagToHost]
+    [clearTabAutosaveTimer, persistTabSettingsNow, syncDirtyFlagToHost]
   );
 
   const handleCloseTab = useCallback(
@@ -1444,9 +1501,20 @@ export default function App() {
     if (closingMode.mode === 'tab') {
       finalizeCloseTab(closingMode.tabId);
     } else {
+      for (const tabId of tabsRef.current.keys()) {
+        persistTabSettingsNow(tabId);
+      }
       confirmHostWindowClose();
     }
-  }, [clearTabAutosaveTimer, exitPrompt, exitSaving, finalizeCloseTab, performSaveTabInPlace, saveTabAs]);
+  }, [
+    clearTabAutosaveTimer,
+    exitPrompt,
+    exitSaving,
+    finalizeCloseTab,
+    performSaveTabInPlace,
+    persistTabSettingsNow,
+    saveTabAs,
+  ]);
 
   const handleConfirmDiscardAndExit = useCallback(() => {
     if (!exitPrompt || exitSaving) return;
@@ -1460,9 +1528,10 @@ export default function App() {
 
     for (const tabId of tabsRef.current.keys()) {
       clearTabAutosaveTimer(tabId);
+      persistTabSettingsNow(tabId);
     }
     confirmHostWindowClose();
-  }, [clearTabAutosaveTimer, exitPrompt, exitSaving, finalizeCloseTab]);
+  }, [clearTabAutosaveTimer, exitPrompt, exitSaving, finalizeCloseTab, persistTabSettingsNow]);
 
   const handleCancelExit = useCallback(() => {
     if (exitSaving) return;
@@ -1478,8 +1547,9 @@ export default function App() {
         zoom: clampZoom(nextZoom),
         preFitZoom: null,
       }));
+      schedulePersistTabSettings(tabId);
     },
-    [commitTabState]
+    [commitTabState, schedulePersistTabSettings]
   );
 
   const handleCurrentPageChange = useCallback(
@@ -1489,8 +1559,9 @@ export default function App() {
       commitTabState(tabId, (prev) =>
         prev.currentPage === page ? prev : { ...prev, currentPage: page }
       );
+      schedulePersistTabSettings(tabId);
     },
-    [commitTabState]
+    [commitTabState, schedulePersistTabSettings]
   );
 
   const handleScrollPositionChange = useCallback(
@@ -1505,8 +1576,9 @@ export default function App() {
         scrollLeft: pos.scrollLeft,
         scrollTop: pos.scrollTop,
       });
+      schedulePersistTabSettings(tabId);
     },
-    []
+    [schedulePersistTabSettings]
   );
 
   const handleFitWidth = useCallback(() => {
@@ -1522,6 +1594,7 @@ export default function App() {
         zoom: restoreZoom,
         preFitZoom: null,
       }));
+      schedulePersistTabSettings(tabId);
       return;
     }
 
@@ -1535,6 +1608,7 @@ export default function App() {
         zoom: 1.0,
         preFitZoom: null,
       }));
+      schedulePersistTabSettings(tabId);
       return;
     }
 
@@ -1543,19 +1617,73 @@ export default function App() {
       preFitZoom: prev.zoom,
       zoom: fitZoom,
     }));
-  }, [commitTabState]);
+    schedulePersistTabSettings(tabId);
+  }, [commitTabState, schedulePersistTabSettings]);
 
   const handleToolbarPositionChange = useCallback((pos: ToolbarPosition) => {
     setToolbarPosition(pos);
   }, []);
 
   const handleToggleSideMargins = useCallback(() => {
-    setSideMarginsExpanded((prev) => !prev);
-  }, []);
+    updateActiveTabSettings((prev) => ({ ...prev, sideMarginsExpanded: !prev.sideMarginsExpanded }));
+  }, [updateActiveTabSettings]);
 
   const handleToggleSidebar = useCallback(() => {
-    setSidebarOpen((prev) => !prev);
-  }, []);
+    updateActiveTabSettings((prev) => ({ ...prev, sidebarOpen: !prev.sidebarOpen }));
+  }, [updateActiveTabSettings]);
+
+  const handleSelectSidebarTab = useCallback(
+    (tab: SidebarTab) => {
+      updateActiveTabSettings((prev) => ({ ...prev, sidebarTab: tab }));
+    },
+    [updateActiveTabSettings]
+  );
+
+  const handleCloseSidebar = useCallback(() => {
+    updateActiveTabSettings((prev) => ({ ...prev, sidebarOpen: false }));
+  }, [updateActiveTabSettings]);
+
+  const handleHighlightColorChange = useCallback(
+    (color: string) => {
+      updateActiveTabSettings((prev) => ({ ...prev, highlightColor: color }));
+    },
+    [updateActiveTabSettings]
+  );
+
+  const handleInkColorChange = useCallback(
+    (color: string) => {
+      updateActiveTabSettings((prev) => ({ ...prev, inkColor: color }));
+    },
+    [updateActiveTabSettings]
+  );
+
+  const handleInkWidthChange = useCallback(
+    (width: number) => {
+      updateActiveTabSettings((prev) => ({ ...prev, inkWidth: width }));
+    },
+    [updateActiveTabSettings]
+  );
+
+  const handleEraserModeChange = useCallback(
+    (mode: EraserMode) => {
+      updateActiveTabSettings((prev) => ({ ...prev, eraserMode: mode }));
+    },
+    [updateActiveTabSettings]
+  );
+
+  const handleEraserSizeChange = useCallback(
+    (size: number) => {
+      updateActiveTabSettings((prev) => ({ ...prev, eraserSize: size }));
+    },
+    [updateActiveTabSettings]
+  );
+
+  const handleNoteColorChange = useCallback(
+    (color: string) => {
+      updateActiveTabSettings((prev) => ({ ...prev, noteColor: color }));
+    },
+    [updateActiveTabSettings]
+  );
 
   const handleNewSpoilerCover = useCallback((curtain = false) => {
     const viewW = viewportWidthRef.current || (typeof window !== 'undefined' ? window.innerWidth : 960);
@@ -1614,18 +1742,26 @@ export default function App() {
     setSpoilersGlobalHidden(false);
   }, []);
 
-  const handleTextStyleChange = useCallback((patch: Partial<TextStyleConfig>) => {
-    setTextStyle((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const handleTextStyleChange = useCallback(
+    (patch: Partial<TextStyleConfig>) => {
+      updateActiveTabSettings((prev) => ({ ...prev, textStyle: { ...prev.textStyle, ...patch } }));
+    },
+    [updateActiveTabSettings]
+  );
 
-  const handleShapeStyleChange = useCallback((patch: Partial<ShapeStyleConfig>) => {
-    setShapeStyle((prev) => ({ ...prev, ...patch }));
-  }, []);
+  const handleShapeStyleChange = useCallback(
+    (patch: Partial<ShapeStyleConfig>) => {
+      updateActiveTabSettings((prev) => ({ ...prev, shapeStyle: { ...prev.shapeStyle, ...patch } }));
+    },
+    [updateActiveTabSettings]
+  );
 
   const handleJumpToPage = useCallback(
     (page: number) => {
+      const tabId = activeTabIdRef.current;
+      if (!tabId) return;
       handleCurrentPageChange(page);
-      setJumpRequest((prev) => ({ page, seq: (prev?.seq ?? 0) + 1 }));
+      setJumpRequest((prev) => ({ tabId, page, seq: (prev?.seq ?? 0) + 1 }));
     },
     [handleCurrentPageChange]
   );
@@ -1758,7 +1894,7 @@ export default function App() {
       } else if (key === 'b') {
         if (activeTabIdRef.current) {
           e.preventDefault();
-          setSidebarOpen((prev) => !prev);
+          handleToggleSidebar();
         }
       } else if (key === '0') {
         e.preventDefault();
@@ -1775,6 +1911,7 @@ export default function App() {
     handleRedo,
     handleSaveAs,
     handleSelectTab,
+    handleToggleSidebar,
     handleToggleSpoilersVisible,
     handleUndo,
     handleZoomChange,
@@ -1843,17 +1980,17 @@ export default function App() {
           zoom={activeTab?.zoom ?? 1.2}
           isFitWidth={Boolean(activeTab && activeTab.preFitZoom !== null)}
           toolbarPosition={toolbarPosition}
-          sideMarginsExpanded={sideMarginsExpanded}
-          sidebarOpen={sidebarOpen}
+          sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
+          sidebarOpen={activeDocSettings.sidebarOpen}
           toolMode={toolMode}
-          highlightColor={highlightColor}
-          inkColor={inkColor}
-          inkWidth={inkWidth}
-          eraserMode={eraserMode}
-          eraserSize={eraserSize}
-          textStyle={textStyle}
-          shapeStyle={shapeStyle}
-          noteColor={noteColor}
+          highlightColor={activeDocSettings.highlightColor}
+          inkColor={activeDocSettings.inkColor}
+          inkWidth={activeDocSettings.inkWidth}
+          eraserMode={activeDocSettings.eraserMode}
+          eraserSize={activeDocSettings.eraserSize}
+          textStyle={activeDocSettings.textStyle}
+          shapeStyle={activeDocSettings.shapeStyle}
+          noteColor={activeDocSettings.noteColor}
           canUndo={(activeTab?.undoStack.length ?? 0) > 0}
           canRedo={(activeTab?.redoStack.length ?? 0) > 0}
           spoilerCount={spoilerCovers.length}
@@ -1871,14 +2008,14 @@ export default function App() {
           onZoomChange={handleZoomChange}
           onFitWidth={handleFitWidth}
           onToolModeChange={setToolMode}
-          onHighlightColorChange={setHighlightColor}
-          onInkColorChange={setInkColor}
-          onInkWidthChange={setInkWidth}
-          onEraserModeChange={setEraserMode}
-          onEraserSizeChange={setEraserSize}
+          onHighlightColorChange={handleHighlightColorChange}
+          onInkColorChange={handleInkColorChange}
+          onInkWidthChange={handleInkWidthChange}
+          onEraserModeChange={handleEraserModeChange}
+          onEraserSizeChange={handleEraserSizeChange}
           onTextStyleChange={handleTextStyleChange}
           onShapeStyleChange={handleShapeStyleChange}
-          onNoteColorChange={setNoteColor}
+          onNoteColorChange={handleNoteColorChange}
           onInsertImage={triggerInsertImagePicker}
           onNewSpoilerCover={handleNewSpoilerCover}
           onToggleSpoilersVisible={handleToggleSpoilersVisible}
@@ -1925,10 +2062,11 @@ export default function App() {
       <div className="workspace-body">
         {activeTab && (
           <PdfSidebar
-            isOpen={sidebarOpen}
-            activeTab={sidebarTab}
-            onSelectTab={setSidebarTab}
-            onClose={() => setSidebarOpen(false)}
+            tabKey={activeTab.tabId}
+            isOpen={activeDocSettings.sidebarOpen}
+            activeTab={activeDocSettings.sidebarTab}
+            onSelectTab={handleSelectSidebarTab}
+            onClose={handleCloseSidebar}
             outline={activeTab.outline}
             outlineLoaded={activeTab.outlineLoaded}
             metadata={activeTab.metadata}
@@ -1943,20 +2081,20 @@ export default function App() {
             pdfDoc={activeTab.pdfDoc}
             pageSizes={activeTab.pageSizes}
             zoom={activeTab.zoom}
-            sideMarginsExpanded={sideMarginsExpanded}
+            sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
             initialScroll={{
               scrollLeft: activeTab.scrollLeft,
               scrollTop: activeTab.scrollTop,
             }}
             toolMode={toolMode}
-            highlightColor={highlightColor}
-            inkColor={inkColor}
-            inkWidth={inkWidth}
-            eraserMode={eraserMode}
-            eraserSize={eraserSize}
-            textStyle={textStyle}
-            shapeStyle={shapeStyle}
-            noteColor={noteColor}
+            highlightColor={activeDocSettings.highlightColor}
+            inkColor={activeDocSettings.inkColor}
+            inkWidth={activeDocSettings.inkWidth}
+            eraserMode={activeDocSettings.eraserMode}
+            eraserSize={activeDocSettings.eraserSize}
+            textStyle={activeDocSettings.textStyle}
+            shapeStyle={activeDocSettings.shapeStyle}
+            noteColor={activeDocSettings.noteColor}
             annotations={activeTab.annotations}
             jumpRequest={jumpRequest}
             imageSelectionRequest={imageSelectionRequest}

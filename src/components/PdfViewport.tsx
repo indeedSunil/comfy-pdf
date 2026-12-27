@@ -62,7 +62,7 @@ interface PdfViewportProps {
   shapeStyle: ShapeStyleConfig;
   noteColor: string;
   annotations: Annotation[];
-  jumpRequest: { page: number; seq: number } | null;
+  jumpRequest: { tabId: string; page: number; seq: number } | null;
   imageSelectionRequest?: { id: string; seq: number } | null;
   onZoomChange: (nextZoom: number) => void;
   onCurrentPageChange: (page: number) => void;
@@ -475,6 +475,9 @@ export function PdfViewport({
     },
     [computeRangeForScroll]
   );
+  const syncVirtualWindowRef = useRef(syncVirtualWindow);
+  syncVirtualWindowRef.current = syncVirtualWindow;
+  const lastHandledJumpSeqRef = useRef(-1);
 
   const resolveDropTargetAtClientPoint = useCallback(
     (clientX: number, clientY: number): { pageIndex: number; dropCenterPdf?: PdfPoint } => {
@@ -550,17 +553,20 @@ export function PdfViewport({
   }, [zoom, tabKey, pageLayout, syncVirtualWindow]);
 
   useEffect(() => {
-    if (!jumpRequest) return;
+    if (!jumpRequest || jumpRequest.tabId !== tabKey) return;
+    if (jumpRequest.seq === lastHandledJumpSeqRef.current) return;
     const root = containerRef.current;
-    if (!root || pageLayout.count === 0) return;
-    const targetIdx = Math.max(0, Math.min(pageLayout.count - 1, jumpRequest.page - 1));
-    const targetScrollTop = Math.max(0, pageLayout.padTop + pageLayout.relTops[targetIdx] - 12);
+    const layout = pageLayoutRef.current;
+    if (!root || layout.count === 0) return;
+    lastHandledJumpSeqRef.current = jumpRequest.seq;
+    const targetIdx = Math.max(0, Math.min(layout.count - 1, jumpRequest.page - 1));
+    const targetScrollTop = Math.max(0, layout.padTop + layout.relTops[targetIdx] - 12);
     const current = lastReportedPageRef.current > 0 ? lastReportedPageRef.current : 1;
     // Instant jump for distances > 3 pages avoids rasterizing intermediate pages
     const behavior: ScrollBehavior = Math.abs(jumpRequest.page - current) <= 3 ? 'smooth' : 'auto';
     root.scrollTo({ top: targetScrollTop, behavior });
-    syncVirtualWindow(targetScrollTop, root.clientHeight);
-  }, [jumpRequest, pageLayout, syncVirtualWindow]);
+    syncVirtualWindowRef.current(targetScrollTop, root.clientHeight);
+  }, [jumpRequest, tabKey]);
 
   useEffect(() => {
     const root = containerRef.current;
