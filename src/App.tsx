@@ -2133,7 +2133,6 @@ export default function App() {
           spoilerCount={spoilerCovers.length}
           spoilersVisible={anySpoilerVisible}
           onStartTour={handleStartTour}
-          onOpen={() => void handleOpen()}
           onSaveInPlace={() => {
             if (activeTab) void saveTab(activeTab.tabId, 'save');
           }}

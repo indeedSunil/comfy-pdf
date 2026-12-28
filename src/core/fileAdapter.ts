@@ -9,8 +9,8 @@ import {
 
 export { base64ToBytes, bytesToBase64 };
 
-export function openBugReportEmail(): Promise<void> {
-  return invoke<void>('open_bug_report_email');
+export function openBugReport(target: 'email' | 'github'): Promise<void> {
+  return invoke<void>('open_bug_report', { target });
 }
 
 export interface SaveInPlaceResult {

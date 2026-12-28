@@ -12,7 +12,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 [![Desktop: Tauri v2](https://img.shields.io/badge/desktop-Tauri%20v2-24C8DB.svg)](https://tauri.app/)
 [![Extensions: MV3](https://img.shields.io/badge/extensions-Chrome%20%7C%20Firefox%20MV3-8b5cf6.svg)](https://github.com/indeedSunil/comfy-pdf/releases/latest)
 
-[Open ComfyPDF](https://comfypdf.indeedsunil.dev/) · [Download](https://github.com/indeedSunil/comfy-pdf/releases/latest) · [Report a bug](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report)
+[Open ComfyPDF](https://comfypdf.indeedsunil.dev/) · [Download](https://github.com/indeedSunil/comfy-pdf/releases/latest) · [Report a bug](#report-a-bug)
 
 <a href="docs/screenshots/hero-dark.png"><img src="docs/screenshots/hero-dark.png" alt="ComfyPDF in dark mode with a highlighted passage and a handwritten-style sticky note on a mountain field journal" width="960" /></a>
 
@@ -24,12 +24,12 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 ### Reading & Performance
 - **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **More (…) → Start tour**.
-- **Multi-tab workspace** — Open multiple PDFs side by side with browser-style tabs, unsaved-change indicators, universal drag-and-drop onto any part of the window, `Ctrl + Tab` switching, and `Ctrl + W` close confirmation.
+- **Multi-tab workspace** — Use **+** on the tab bar to open another PDF. Drag PDFs anywhere into the window, switch tabs with `Ctrl + Tab`, or close one with `Ctrl + W`. A dot marks unsaved changes.
 - **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
 - **Per-PDF remembered settings** — Each PDF independently remembers its own zoom level, last page, scroll position, side-margin state, sidebar state/tab, and tool colors/styles without leaking across unrelated documents.
 - **Smooth centered zooming** — GPU-composited `Ctrl + Wheel` / pinch zoom anchored at the horizontal center (no rightward drift or 1-frame snap), preset zoom dropdown, and a toggling Fit-Width button.
 - **Large-PDF speed & crisp text** — O(log N) windowed DOM page virtualization, isolated per-tab PDF.js workers, deferred text-layer creation while scrolling, off-thread `pdf-lib` Web Worker serialization, raw binary Tauri IPC, 2× minimum supersampled rasterization (crisp even below 150% zoom), and vector glyph fallback on WebKit2GTK to eliminate missing-glyph boxes.
-- **Dark & Light modes** — One-click Sun/Moon toggle in the toolbar and `⋮` menu, synced across menus, sidebar, dialogs, and scrollbars.
+- **Dark & Light modes** — Choose **More (…) → Appearance → Dark** or **Light** to change the toolbar, sidebar, menus and dialogs.
 - **Flexible toolbar layout** — Move the floating toolbar between **Top Bar** and **Bottom Dock** from the **More (…)** menu. Responsive wrapping keeps controls usable on narrow and half-screen windows.
 
 ### Annotations & Borderless Side Margins
@@ -132,7 +132,9 @@ npm run typecheck && npm test && npm run tauri:test
 
 ## Report a bug
 
-Choose **More (…) → Report a bug** or email [contact@indeedsunil.dev](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report). Your email app opens a draft for you to review and send. Please include your device, what you did, and what you expected. ComfyPDF never attaches documents or logs.
+Select the **bug icon** beside **More (…)** on the toolbar. You can [email contact@indeedsunil.dev](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report) or [create a GitHub issue](https://github.com/indeedSunil/comfy-pdf/issues/new).
+
+Include your device, what you did, and what you expected. GitHub issues are public. ComfyPDF never attaches documents or logs.
 
 ## Documentation & License
 

@@ -580,7 +580,8 @@ button.primary:focus-visible,
 .toolbar:not(:has(.toolbar-nav)) .badge {
   margin-inline: 8px;
   padding-inline: 16px;
-  border-inline: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  padding-left: 0;
   border-radius: 0;
   font-weight: 550;
   color: var(--text-primary);
@@ -698,7 +699,7 @@ button.primary:focus-visible,
 }
 
 .tool-split .active + .flyout-trigger,
-.tool-split:has(.toolbar-flyout) > :is(.flyout-trigger, .menu-trigger-btn) {
+.tool-split:has(.toolbar-flyout) > :is(.flyout-trigger, .menu-trigger-btn, .report-trigger) {
   background: var(--bg-selected);
   color: var(--text-primary);
 }
@@ -2485,7 +2486,22 @@ button.primary:focus-visible,
   text-align: left;
 }
 
-.bug-report {
+.report-popover {
+  min-width: 226px;
+}
+
+.report-popover .flyout-label {
+  padding-inline: 8px;
+}
+
+.report-error {
+  margin: 6px 8px;
+  max-width: 190px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.report-popover a {
   text-decoration: none;
 }
 
@@ -2713,7 +2729,6 @@ button.primary:focus-visible,
   .tab-bar { height: 42px; min-height: 42px; }
   .tab-item { min-width: 120px; max-width: 180px; height: 38px; }
   .tab-close, .tab-add { width: 34px; height: 34px; }
-  .toolbar:has(.toolbar-nav) .toolbar-open,
   .toolbar-nav > .icon-btn, .toolbar-nav .toolbar-divider { display: none; }
   .toolbar-nav { gap: 10px; }
   .zoom-select { width: 76px; padding-inline: 4px; }
@@ -2745,6 +2760,19 @@ button.primary:focus-visible,
   .tool-strip { grid-area: auto; border: 0; padding: 0; scrollbar-width: none; }
   .toolbar-nav > .icon-btn, .toolbar-nav .toolbar-divider { display: none; }
   .toolbar .toolbar-flyout { max-height: calc(100dvh - 116px - env(safe-area-inset-bottom)); }
+}
+
+/* On the welcome screen the dock is narrower than either popup. */
+.toolbar:not(:has(.toolbar-nav)) .tool-split {
+  position: static;
+}
+
+.toolbar:not(:has(.toolbar-nav)) .toolbar-flyout {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(256px, calc(100vw - 24px));
+  max-width: none;
 }
 
 /* Exit / Close unsaved files confirmation dialog */

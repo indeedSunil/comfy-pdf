@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Bold,
   BookOpen,
@@ -9,13 +9,13 @@ import {
   Ellipsis,
   Eraser,
   EyeClosed,
-  FolderOpen,
+  Github,
   Highlighter,
   Image,
   Italic,
   MessageSquareText,
   Minus,
-  MoonStar,
+  Mail,
   MousePointer2,
   MoveHorizontal,
   PenLine,
@@ -24,15 +24,14 @@ import {
   SaveAll,
   Shrink,
   Square,
-  SunMedium,
   Type,
   Underline,
   Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import bugReportUrl from '../bug-report.txt?raw';
-import { openBugReportEmail } from '../core/fileAdapter';
+import reportLinks from '../bug-report.json';
+import { openBugReport } from '../core/fileAdapter';
 import { FontControls } from './FontControls';
 import { clampZoom } from '../core/coords';
 import {
@@ -85,7 +84,6 @@ interface ToolbarProps {
   spoilerCount: number;
   spoilersVisible: boolean;
   onStartTour: () => void;
-  onOpen: () => void;
   onSaveInPlace: () => void;
   onSaveAs: () => void;
   onToggleAutosave: () => void;
@@ -173,7 +171,6 @@ export function Toolbar({
   spoilerCount,
   spoilersVisible,
   onStartTour,
-  onOpen,
   onSaveInPlace,
   onSaveAs,
   onToggleAutosave,
@@ -204,10 +201,10 @@ export function Toolbar({
   onRequestWebStorageToggle,
   onClearWebStorage,
 }: ToolbarProps) {
-  const [mailError, setMailError] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [openFlyout, setOpenFlyout] = useState<
-    'highlight' | 'ink' | 'text' | 'shape' | 'note' | 'eraser' | 'spoiler' | 'menu' | null
+    'highlight' | 'ink' | 'text' | 'shape' | 'note' | 'eraser' | 'spoiler' | 'report' | 'menu' | null
   >(null);
 
   const highlightFlyoutRef = useRef<HTMLDivElement | null>(null);
@@ -217,6 +214,7 @@ export function Toolbar({
   const noteFlyoutRef = useRef<HTMLDivElement | null>(null);
   const eraserFlyoutRef = useRef<HTMLDivElement | null>(null);
   const spoilerFlyoutRef = useRef<HTMLDivElement | null>(null);
+  const reportFlyoutRef = useRef<HTMLDivElement | null>(null);
   const menuFlyoutRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -239,6 +237,7 @@ export function Toolbar({
         noteFlyoutRef,
         eraserFlyoutRef,
         spoilerFlyoutRef,
+        reportFlyoutRef,
         menuFlyoutRef,
       ];
       if (!refs.some((r) => r.current?.contains(target))) {
@@ -248,6 +247,17 @@ export function Toolbar({
     window.addEventListener('mousedown', handleOutside);
     return () => window.removeEventListener('mousedown', handleOutside);
   }, [openFlyout]);
+
+  const handleReport = (event: ReactMouseEvent<HTMLAnchorElement>, target: keyof typeof reportLinks) => {
+    if (isWebRuntime) return;
+    event.preventDefault();
+    setReportError(null);
+    void openBugReport(target).catch(() => {
+      setReportError(target === 'email'
+        ? 'Email app unavailable. Copy the address above.'
+        : reportLinks.github);
+    });
+  };
 
   const handlePageSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -265,9 +275,8 @@ export function Toolbar({
 
   return (
     <header className="toolbar">
-      {/* Left: Sidebar, Open & Save */}
-      <div className="toolbar-group toolbar-files">
-        {hasDocument && (
+      {hasDocument && (
+        <div className="toolbar-group toolbar-files">
           <button
             type="button"
             className={`icon-btn ${sidebarOpen ? 'active' : ''}`}
@@ -277,19 +286,6 @@ export function Toolbar({
           >
             <BookOpen size={16} />
           </button>
-        )}
-
-        <button
-          type="button"
-          className="icon-btn toolbar-open"
-          onClick={onOpen}
-          title="Open PDF in new tab (Ctrl+O)"
-        >
-          <FolderOpen size={16} />
-          <span className="btn-label">Open</span>
-        </button>
-
-        {hasDocument && (
           <button
             type="button"
             className="icon-btn"
@@ -304,8 +300,8 @@ export function Toolbar({
             <Save size={16} />
             <span className="btn-label">Save</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Center: Page jump & zoom + Enlarge/Restore toggle */}
       {hasDocument ? (
@@ -1129,16 +1125,56 @@ export function Toolbar({
           </div>
         )}
 
-        {/* Quick Light / Dark theme toggle */}
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
+        <div
+          className="tool-split"
+          ref={reportFlyoutRef}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && openFlyout === 'report') {
+              event.stopPropagation();
+              setOpenFlyout(null);
+              reportFlyoutRef.current?.querySelector('button')?.focus();
+            }
+          }}
         >
-          {theme === 'dark' ? <SunMedium size={16} /> : <MoonStar size={16} />}
-        </button>
+          <button
+            type="button"
+            className="icon-btn report-trigger"
+            aria-label="Report a bug"
+            title="Report a bug"
+            aria-expanded={openFlyout === 'report'}
+            onClick={() => {
+              setReportError(null);
+              setOpenFlyout((prev) => prev === 'report' ? null : 'report');
+            }}
+          >
+            <Bug size={16} />
+          </button>
+          {openFlyout === 'report' && (
+            <div className="toolbar-flyout report-popover" role="group" aria-label="Report a bug">
+              <div className="flyout-label">Report a bug</div>
+              <a
+                className="menu-action-item"
+                href={reportLinks.email}
+                onClick={(event) => handleReport(event, 'email')}
+              >
+                <Mail size={16} aria-hidden="true" />
+                Email us
+              </a>
+              <span className="bug-report-address">{new URL(reportLinks.email).pathname}</span>
+              <a
+                className="menu-action-item"
+                href={reportLinks.github}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => handleReport(event, 'github')}
+              >
+                <Github size={16} aria-hidden="true" />
+                Create a GitHub issue
+              </a>
+              {reportError && <div className="report-error" role="alert">{reportError}</div>}
+            </div>
+          )}
+        </div>
 
         {/* More / Settings Menu (Autosave status, Save As, Top vs Bottom Floating Dock) */}
         <div className="tool-split" ref={menuFlyoutRef}>
@@ -1147,7 +1183,7 @@ export function Toolbar({
             className="icon-btn menu-trigger-btn"
             data-tour="options"
             aria-label="More options and save status"
-            title="Save status, Autosave & Toolbar position"
+            title="Save options, toolbar layout and appearance"
             onClick={() => setOpenFlyout((prev) => (prev === 'menu' ? null : 'menu'))}
           >
             <Ellipsis size={16} />
@@ -1209,22 +1245,6 @@ export function Toolbar({
                   <Compass size={16} />
                   Start tour
                 </button>
-                <a
-                  className="menu-action-item bug-report"
-                  href={bugReportUrl.trim()}
-                  title="Open a draft in your email app"
-                  onClick={(event) => {
-                    setMailError(false);
-                    if (isWebRuntime) return;
-                    event.preventDefault();
-                    void openBugReportEmail().catch(() => setMailError(true));
-                  }}
-                >
-                  <Bug size={16} aria-hidden="true" />
-                  Report a bug
-                </a>
-                {mailError && <div role="alert">Could not open your email app.</div>}
-                <span className="bug-report-address">{new URL(bugReportUrl.trim()).pathname}</span>
               </div>
 
               <div className="flyout-section">
@@ -1265,6 +1285,7 @@ export function Toolbar({
                   <button
                     type="button"
                     className={`eraser-mode-btn ${theme === 'dark' ? 'active' : ''}`}
+                    aria-pressed={theme === 'dark'}
                     onClick={() => onThemeChange('dark')}
                   >
                     Dark
@@ -1272,6 +1293,7 @@ export function Toolbar({
                   <button
                     type="button"
                     className={`eraser-mode-btn ${theme === 'light' ? 'active' : ''}`}
+                    aria-pressed={theme === 'light'}
                     onClick={() => onThemeChange('light')}
                   >
                     Light

@@ -594,30 +594,52 @@ async fn get_initial_file(state: State<'_, AppState>) -> Result<Option<OpenedPdf
     Ok(Some(OpenedPdfPayload::from(opened)))
 }
 
-const BUG_REPORT_EMAIL: &str = include_str!("../../src/bug-report.txt");
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ReportTarget {
+    Email,
+    Github,
+}
 
-// Do not accept a URL, file path or document data from the renderer.
+#[derive(Deserialize)]
+struct ReportLinks {
+    email: String,
+    github: String,
+}
+
+// Only open built-in destinations. Never accept URLs or document data over IPC.
+fn report_link(target: ReportTarget) -> String {
+    let links: ReportLinks = serde_json::from_str(include_str!("../../src/bug-report.json"))
+        .expect("Invalid built-in report links");
+    match target {
+        ReportTarget::Email => links.email,
+        ReportTarget::Github => links.github,
+    }
+}
+
 #[tauri::command(async)]
-fn open_bug_report_email() -> Result<(), String> {
-    let mailto = BUG_REPORT_EMAIL.trim();
+fn open_bug_report(target: ReportTarget) -> Result<(), String> {
+    let destination = report_link(target);
     #[cfg(target_os = "windows")]
     let result = {
         use std::os::windows::process::CommandExt;
         std::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", mailto])
+            .args(["url.dll,FileProtocolHandler", &destination])
             .creation_flags(0x08000000) // CREATE_NO_WINDOW
             .status()
     };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("/usr/bin/open")
-        .arg(mailto)
+        .arg(destination)
         .status();
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let result = std::process::Command::new("xdg-open").arg(mailto).status();
+    let result = std::process::Command::new("xdg-open")
+        .arg(destination)
+        .status();
     if result.is_ok_and(|status| status.success()) {
         Ok(())
     } else {
-        Err("Could not open the default email app.".into())
+        Err("Could not open the selected link.".into())
     }
 }
 
@@ -656,7 +678,7 @@ pub fn run() {
             save_pdf_in_place,
             save_pdf_as_dialog,
             get_initial_file,
-            open_bug_report_email,
+            open_bug_report,
             set_dirty,
             confirm_flush_complete,
         ])
@@ -702,7 +724,7 @@ mod tests {
 
     #[test]
     fn report_template_only_addresses_support_with_subject_and_body() {
-        let url = tauri::Url::parse(super::BUG_REPORT_EMAIL.trim()).unwrap();
+        let url = tauri::Url::parse(&super::report_link(super::ReportTarget::Email)).unwrap();
         assert_eq!(url.scheme(), "mailto");
         assert_eq!(url.path(), "contact@indeedsunil.dev");
         let fields: Vec<_> = url.query_pairs().collect();
@@ -711,6 +733,15 @@ mod tests {
         assert_eq!(fields[0].1, "ComfyPDF bug report");
         assert_eq!(fields[1].0, "body");
         assert!(fields[1].1.contains("Steps to reproduce"));
+    }
+
+    #[test]
+    fn github_report_opens_the_issue_editor_and_rejects_other_targets() {
+        assert_eq!(
+            super::report_link(super::ReportTarget::Github),
+            "https://github.com/indeedSunil/comfy-pdf/issues/new"
+        );
+        assert!(serde_json::from_str::<super::ReportTarget>(r#""https://example.org""#).is_err());
     }
 
     #[test]

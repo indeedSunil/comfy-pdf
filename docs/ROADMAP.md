@@ -112,6 +112,7 @@
 - [x] Fit pages to phone and tablet widths, adapt controls on rotation and keep tool menus, dialogs and tour steps within the screen.
 - [x] Rename the editor to ComfyPDF and use a smiling folded page for the browser, desktop, extensions and sample document. Keep existing local data and install IDs.
 - [x] Add a Report a bug email shortcut and show the desktop and mobile editors in the README for v0.2.0.
+- [x] Simplify the toolbar in v0.2.1. Use the tab **+** for another PDF, More for theme selection and the bug icon for email or GitHub reports.
 
 ## Future Enhancements
 - [ ] Ctrl+F text search highlight and sidebar page thumbnails
