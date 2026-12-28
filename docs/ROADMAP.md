@@ -111,6 +111,7 @@
 - [x] Add five offline fonts, custom decimal point sizes, embedded PDF text appearances and independent per-document defaults for text and sticky notes.
 - [x] Fit pages to phone and tablet widths, adapt controls on rotation and keep tool menus, dialogs and tour steps within the screen.
 - [x] Rename the editor to ComfyPDF and use a smiling folded page for the browser, desktop, extensions and sample document. Keep existing local data and install IDs.
+- [x] Add a Report a bug email shortcut and show the desktop and mobile editors in the README for v0.2.0.
 
 ## Future Enhancements
 - [ ] Ctrl+F text search highlight and sidebar page thumbnails

@@ -24,7 +24,7 @@ Read this file first in any new session. It is the single source of truth for fi
 - `extension/` — MV3 `manifest.chromium.json`, `manifest.firefox.json`, and shared `background.js` (toolbar launch + *"Open in ComfyPDF"* context menu).
 - `docs/EDGE_PDF_SCIENCE.md` — Legal clean-room analysis of Chromium/Edge PDF viewer mechanics & physics.
 - `docs/HOSTING_AND_PUBLISHING.md` — What to push to GitHub, web hosting, cross-platform CI releases, and Chrome/Edge/Firefox store submission guide.
-- `docs/screenshots/` — Desktop browser screenshots (`hero-dark.png`, `study-mode.png`) embedded in `README.md`.
+- `docs/screenshots/` — Live editor captures in macOS-style frames (`hero-dark.png`, `editor-light.png`) and phone layouts (`mobile.png`) for `README.md`. The illustrated journal is a screenshot fixture.
 - `docs/ARCHITECTURE.md` — Module boundaries, Tauri IPC contract, web storage, coordinate spaces, and undo/autosave flow.
 - `docs/ROADMAP.md` — Phased milestones (M0–M7) with completion status.
 - `scripts/build-extensions.mjs` — Packages `dist/` into `dist-ext-chromium/`, `dist-ext-firefox/`, and `release/comfypdf-{chromium,firefox}-ext.zip` (strips meta CSP so MV3 manifest CSP applies).
@@ -76,6 +76,7 @@ Read this file first in any new session. It is the single source of truth for fi
 - `tests/` — Vitest suites (`textEditor.test.ts`, `coords.test.ts`, `inkMath.test.ts`, `pdfLoader.test.ts`, `pdfSerializer.test.ts`, `fileAdapter.test.ts`, `preferencesAndMeta.test.ts`, `shapeGeometry.test.ts`, `spoilerCovers.test.ts`, `webStorage.test.ts`, `stress.test.ts`).
 - `src-tauri/` — Tauri v2 native Rust shell (`comfypdf` / `comfypdf_lib`, `io.github.indeedsunil.foliopdf`, `targets: "all"`): `Cargo.toml` (`GPL-3.0-only`), `tauri.conf.json` (`decorations: false`), `capabilities/default.json` (`core:window:allow-*`), `src/main.rs` (native GPU-composited entry), `src/lib.rs` (session file grants, borrowed raw IPC bodies, close-flush guard, `app_handle().emit` drag-drop), `src/file_service.rs` (`stat_pdf_file`, `read_raw_bytes`, atomic `temp -> sync_all -> rename` + mtime conflict + Rust tests), `icons/` (`16`, `32`, `48`, `128`, `128@2x`, `icon.png`, `icon.ico`, `icon.icns`).
 - `scripts/run-tauri.mjs` — Runs `cargo`/`tauri` with `RUSTUP_HOME`/`CARGO_HOME`/`XDG_CACHE_HOME` pinned to `./.toolchain/` (workspace-local Rust, gitignored).
+- `src/bug-report.txt` — Fixed mailto template used by More → Report a bug on web and extensions and by the parameterless `open_bug_report_email` Tauri command. The reporter reviews and sends the email.
 - `src/mark.svg` — Monochrome smiling page master for ComfyPDF. Run `npm run gen-icons` after changing it, then `npm run gen-sample` to refresh the logo in the sample PDF.
 - `src/favicon.svg` — Generated coral app icon used for the favicon, launch screen, welcome artwork and desktop window menu.
 - `scripts/generate-icons.mjs` — Uses the installed Tauri CLI to rasterize `src/favicon.svg` for the desktop and extension icons (`PNG`, `ICO`, `ICNS`).
@@ -123,3 +124,4 @@ Read this file first in any new session. It is the single source of truth for fi
 - [x] M7 typography update — Custom point sizes, five new offline font families, embedded PDF text appearances and sticky note typography with independent defaults.
 - [x] M7 mobile web update — Per-tab viewport width measurement and automatic fit on narrow screens, safe-area insets, horizontally scrollable annotation tools, compact landscape dock, touch selection and tour positioning. Page coordinates and save formats are unchanged.
 - [x] M7 ComfyPDF release branding — Renamed the UI, packages, extension actions and release archives. Retained the original Tauri identifier, Firefox add-on ID, browser storage keys, PDF metadata keys and GitHub paths for compatibility.
+- [x] ComfyPDF v0.2.0 — Refreshed README screenshots, added email bug reports and synchronized package, Tauri, Cargo and extension versions for the tagged release.

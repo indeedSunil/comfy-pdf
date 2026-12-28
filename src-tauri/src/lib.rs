@@ -594,6 +594,33 @@ async fn get_initial_file(state: State<'_, AppState>) -> Result<Option<OpenedPdf
     Ok(Some(OpenedPdfPayload::from(opened)))
 }
 
+const BUG_REPORT_EMAIL: &str = include_str!("../../src/bug-report.txt");
+
+// Do not accept a URL, file path or document data from the renderer.
+#[tauri::command(async)]
+fn open_bug_report_email() -> Result<(), String> {
+    let mailto = BUG_REPORT_EMAIL.trim();
+    #[cfg(target_os = "windows")]
+    let result = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", mailto])
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .status()
+    };
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("/usr/bin/open")
+        .arg(mailto)
+        .status();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(mailto).status();
+    if result.is_ok_and(|status| status.success()) {
+        Ok(())
+    } else {
+        Err("Could not open the default email app.".into())
+    }
+}
+
 #[tauri::command]
 fn set_dirty(state: State<'_, AppState>, dirty: bool) {
     state.is_dirty.store(dirty, Ordering::SeqCst);
@@ -629,6 +656,7 @@ pub fn run() {
             save_pdf_in_place,
             save_pdf_as_dialog,
             get_initial_file,
+            open_bug_report_email,
             set_dirty,
             confirm_flush_complete,
         ])
@@ -671,6 +699,19 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{percent_decode_utf8, validate_output, FileAccess};
+
+    #[test]
+    fn report_template_only_addresses_support_with_subject_and_body() {
+        let url = tauri::Url::parse(super::BUG_REPORT_EMAIL.trim()).unwrap();
+        assert_eq!(url.scheme(), "mailto");
+        assert_eq!(url.path(), "contact@indeedsunil.dev");
+        let fields: Vec<_> = url.query_pairs().collect();
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0].0, "subject");
+        assert_eq!(fields[0].1, "ComfyPDF bug report");
+        assert_eq!(fields[1].0, "body");
+        assert!(fields[1].1.contains("Steps to reproduce"));
+    }
 
     #[test]
     fn restricts_file_access_to_selected_files_and_pdf_writes() {

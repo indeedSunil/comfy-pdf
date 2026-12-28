@@ -67,14 +67,14 @@ Because Tauri v2 builds native binaries per OS, `.github/workflows/release.yml` 
 - **Web & Browser Extensions:** `comfypdf-web.zip`, `comfypdf-chromium-ext.zip`, `comfypdf-firefox-ext.zip`
 
 ### How to Publish a Release
-1. Bump `"version"` in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `extension/manifest.chromium.json`, and `extension/manifest.firefox.json` to match (e.g., `0.1.0`).
+1. Bump `"version"` in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `extension/manifest.chromium.json`, and `extension/manifest.firefox.json` to match (e.g., `0.2.0`). Update `package-lock.json` and `src-tauri/Cargo.lock` too.
 2. Commit and tag:
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
 3. Wait for **Actions → Release** to finish (~10–15 minutes).
-4. Go to **GitHub → Releases**, review the generated draft release notes, verify all platform artifacts are attached, and click **Publish release**.
+4. Go to **GitHub → Releases**, review the automatically published release notes and verify that all platform artifacts are attached.
 
 > **Note on code signing:** Unsigned Windows/macOS installers work for open-source releases, though users will see standard SmartScreen / Gatekeeper prompts (on macOS: right-click → Open, or `xattr -cr "/Applications/ComfyPDF.app"`). You can add signing secrets later if you buy certificates.
 

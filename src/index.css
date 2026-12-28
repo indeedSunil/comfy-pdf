@@ -2485,6 +2485,19 @@ button.primary:focus-visible,
   text-align: left;
 }
 
+.bug-report {
+  text-decoration: none;
+}
+
+.bug-report-address {
+  display: block;
+  margin: 0 8px 4px 32px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  -webkit-user-select: all;
+  user-select: all;
+}
+
 .menu-action-item:hover:not(:disabled) {
   background: var(--bg-hover);
 }

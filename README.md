@@ -12,9 +12,9 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 [![Desktop: Tauri v2](https://img.shields.io/badge/desktop-Tauri%20v2-24C8DB.svg)](https://tauri.app/)
 [![Extensions: MV3](https://img.shields.io/badge/extensions-Chrome%20%7C%20Firefox%20MV3-8b5cf6.svg)](https://github.com/indeedSunil/folio-pdf/releases/latest)
 
-<br />
+[Open ComfyPDF](https://indeedsunil.github.io/folio-pdf/) · [Download](https://github.com/indeedSunil/folio-pdf/releases/latest) · [Report a bug](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report)
 
-<img src="docs/screenshots/hero-dark.png" alt="ComfyPDF editor with the sample document open" width="900" />
+<a href="docs/screenshots/hero-dark.png"><img src="docs/screenshots/hero-dark.png" alt="ComfyPDF in dark mode with a highlighted passage and a handwritten-style sticky note on a mountain field journal" width="960" /></a>
 
 </div>
 
@@ -23,7 +23,6 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 ## Features
 
 ### Reading & Performance
-- **Mobile web** — Swipe the tool row sideways for more annotation tools. Use the zoom menu to return to **Fit Width** or tap **+** in the tab bar to open another PDF.
 - **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **More (…) → Start tour**.
 - **Multi-tab workspace** — Open multiple PDFs side by side with browser-style tabs, unsaved-change indicators, universal drag-and-drop onto any part of the window, `Ctrl + Tab` switching, and `Ctrl + W` close confirmation.
 - **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
@@ -45,6 +44,10 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 - **Borderless side-margin gutters** — Expand the outer left and right margins to draw, write, pin notes, or drop images *outside* the PDF page without altering PDF page dimensions (persisted privately inside `/EFMarginData`). Margin text has no clunky background box and automatically adapts black/white contrast for Dark and Light mode.
 - **Single-placement flow & history** — Placing text, a sticky note or a shape automatically returns to Select/Scroll mode; full **Undo / Redo** (`Ctrl + Z` / `Ctrl + Y`).
 
+<p align="center">
+  <a href="docs/screenshots/editor-light.png"><img src="docs/screenshots/editor-light.png" alt="Light mode with the chapter list open and the text toolbar set to Caveat at 23 pt" width="960" /></a>
+</p>
+
 ### Active-Recall Study Tools
 - **Spoiler Cover overlays** — Floating study boxes and full-width reading curtains to hide answers during active recall. Move, 8-edge resize, lock, toggle click-through, pick custom colors and opacity, duplicate, and hide/restore globally (`Ctrl + Alt + H` / `Ctrl + Alt + U`) without modifying the PDF.
 
@@ -54,11 +57,15 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 - **Opt-in persistent browser storage (Web & Extensions)** — Asks permission on your first edit before saving annotated PDFs locally via `IndexedDB` + `navigator.storage.persist()`, with a built-in saved-PDF manager and clear button. Also supports Chromium File System Access in-place saving and `?src=` PDF URL opening from the extension context menu.
 - **100% local, zero telemetry** — Your PDFs never leave your device.
 
-<div align="center">
-  <img src="docs/screenshots/study-mode.png" alt="ComfyPDF document info sidebar and spoiler cover for studying" width="840" />
-</div>
-
 ---
+
+## On your phone
+
+Open the [web app](https://indeedsunil.github.io/folio-pdf/) and choose a PDF. Pages fit the screen as you rotate your phone. Swipe the tools sideways to reach more options.
+
+<p align="center">
+  <a href="docs/screenshots/mobile.png"><img src="docs/screenshots/mobile.png" alt="ComfyPDF on two phone-sized screens showing the welcome page and an open sticky note" width="680" /></a>
+</p>
 
 ## Try Online & Downloads
 
@@ -122,6 +129,10 @@ npm run typecheck && npm test && npm run tauri:test
 ```
 
 ---
+
+## Report a bug
+
+Choose **More (…) → Report a bug** or email [contact@indeedsunil.dev](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report). Your email app opens a draft for you to review and send. Please include your device, what you did, and what you expected. ComfyPDF never attaches documents or logs.
 
 ## Documentation & License
 

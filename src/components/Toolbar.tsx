@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Bold,
   BookOpen,
+  Bug,
   ChevronDown,
   Circle,
   Compass,
@@ -30,6 +31,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import bugReportUrl from '../bug-report.txt?raw';
+import { openBugReportEmail } from '../core/fileAdapter';
 import { FontControls } from './FontControls';
 import { clampZoom } from '../core/coords';
 import {
@@ -201,6 +204,7 @@ export function Toolbar({
   onRequestWebStorageToggle,
   onClearWebStorage,
 }: ToolbarProps) {
+  const [mailError, setMailError] = useState(false);
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [openFlyout, setOpenFlyout] = useState<
     'highlight' | 'ink' | 'text' | 'shape' | 'note' | 'eraser' | 'spoiler' | 'menu' | null
@@ -1205,6 +1209,22 @@ export function Toolbar({
                   <Compass size={16} />
                   Start tour
                 </button>
+                <a
+                  className="menu-action-item bug-report"
+                  href={bugReportUrl.trim()}
+                  title="Open a draft in your email app"
+                  onClick={(event) => {
+                    setMailError(false);
+                    if (isWebRuntime) return;
+                    event.preventDefault();
+                    void openBugReportEmail().catch(() => setMailError(true));
+                  }}
+                >
+                  <Bug size={16} aria-hidden="true" />
+                  Report a bug
+                </a>
+                {mailError && <div role="alert">Could not open your email app.</div>}
+                <span className="bug-report-address">{new URL(bugReportUrl.trim()).pathname}</span>
               </div>
 
               <div className="flyout-section">
