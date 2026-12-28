@@ -216,7 +216,7 @@ export async function openInitialPdfIfPresent(
     return readTauriHandleFromMeta(meta, onSelected);
   }
 
-  // Support `?src=https://...` for the browser extension's "Open in Folio PDF" context menu
+  // Support `?src=https://...` for the browser extension's "Open in ComfyPDF" context menu
   if (typeof window !== 'undefined') {
     const srcParam = new URLSearchParams(window.location.search).get('src');
     if (srcParam) {
@@ -224,7 +224,7 @@ export async function openInitialPdfIfPresent(
       try {
         target = new URL(srcParam);
       } catch {
-        throw new Error('Invalid PDF URL passed to Folio PDF.');
+        throw new Error('Invalid PDF URL passed to ComfyPDF.');
       }
       if (target.protocol !== 'http:' && target.protocol !== 'https:') {
         throw new Error('Only http:// and https:// PDF URLs can be opened via link.');

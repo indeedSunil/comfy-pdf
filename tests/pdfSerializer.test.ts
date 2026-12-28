@@ -598,7 +598,7 @@ describe('pdfSerializer', () => {
       { subtype: 'Highlight', nm: `${APP_ANNOT_PREFIX}hl-onpage`, hasAp: true },
     ]);
 
-    // Catalog holds EdgeFlow private margin stream
+    // Catalog holds ComfyPDF private margin stream
     expect(reloaded.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY))).toBeDefined();
 
     // Round-trip hydration restores all 6 annotations identically

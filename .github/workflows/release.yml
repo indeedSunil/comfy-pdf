@@ -63,7 +63,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
-          releaseName: 'Folio PDF v__VERSION__'
+          releaseName: 'ComfyPDF v__VERSION__'
           releaseBody: 'Downloads for Windows (.exe/.msi), macOS (.dmg for Apple Silicon & Intel), Linux (AppImage/.deb/.rpm), Web bundle, and Chromium/Firefox MV3 browser extensions.'
           releaseDraft: false
           prerelease: false
@@ -87,7 +87,7 @@ jobs:
           npm run build:web
           npm run build:extensions
           mkdir -p release
-          (cd dist && zip -rq ../release/folio-pdf-web.zip .)
+          (cd dist && zip -rq ../release/comfypdf-web.zip .)
 
       - name: Upload web & extension archives to release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -95,6 +95,6 @@ jobs:
         with:
           draft: false
           files: |
-            release/folio-pdf-web.zip
-            release/folio-pdf-chromium-ext.zip
-            release/folio-pdf-firefox-ext.zip
+            release/comfypdf-web.zip
+            release/comfypdf-chromium-ext.zip
+            release/comfypdf-firefox-ext.zip

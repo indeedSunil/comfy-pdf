@@ -26,7 +26,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Folio PDF ErrorBoundary caught:', error, info);
+    console.error('ComfyPDF ErrorBoundary caught:', error, info);
   }
 
   render(): ReactNode {
@@ -34,7 +34,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return (
         <div className="empty-state">
           <div className="empty-card">
-            <h1 className="empty-title">Folio PDF</h1>
+            <h1 className="empty-title">ComfyPDF</h1>
             <p className="empty-subtitle">
               Something interrupted rendering cleanly: {this.state.errorMessage}
             </p>

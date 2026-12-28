@@ -46,7 +46,7 @@ export function WebStorageDialog({ isRequesting, onAllow, onDecline }: WebStorag
         </div>
 
         <p className="confirm-dialog-body">
-          Do you want Folio PDF to autosave your annotated PDFs in this browser&apos;s local
+          Do you want ComfyPDF to autosave your annotated PDFs in this browser&apos;s local
           persistent storage (IndexedDB) so your work survives refreshes and restarts? Your files
           never leave your device.
         </p>

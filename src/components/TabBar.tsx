@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import folioIcon from '../folio.svg';
+import appIcon from '../favicon.svg';
 import {
   Check,
   Copy,
@@ -152,7 +152,7 @@ export function TabBar({
           title="Window Menu (or right-click top bar)"
           aria-label="Window Menu"
         >
-          <img src={folioIcon} width="20" height="20" alt="" draggable={false} />
+          <img src={appIcon} width="20" height="20" alt="" draggable={false} />
         </button>
       )}
 
@@ -163,7 +163,7 @@ export function TabBar({
       >
         {tabs.length === 0 && showDesktopChrome && (
           <span className="titlebar-brand" data-tauri-drag-region>
-            Folio PDF
+            ComfyPDF
           </span>
         )}
 

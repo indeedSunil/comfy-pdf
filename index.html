@@ -2,21 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; img-src 'self' blob: data:; connect-src 'self' blob: data: ipc: http://ipc.localhost https://ipc.localhost; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none';"
     />
-    <link rel="icon" href="/src/folio.svg" type="image/svg+xml" />
+    <link rel="icon" href="/src/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/src-tauri/icons/128x128@2x.png" />
     <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/index.css" />
-    <title>Folio PDF</title>
+    <title>ComfyPDF — PDF Editor</title>
   </head>
   <body>
     <div id="root">
       <div class="app-splash">
-        <img src="/src/folio.svg" width="72" height="72" alt="" />
-        <span>Folio PDF</span>
+        <img src="/src/favicon.svg" width="72" height="72" alt="" />
+        <span>ComfyPDF</span>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

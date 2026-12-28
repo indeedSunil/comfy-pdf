@@ -15,27 +15,27 @@ const steps = [
   {
     target: 'navigation',
     title: 'Find your page',
-    description: 'Enter a page number and press Enter to jump there. Use the zoom controls or fit the page to the window width.',
+    description: 'Enter a page number to jump there. Use the zoom controls or fit the page to the window width.',
   },
   {
     target: 'highlight',
     title: 'Highlight a passage',
-    description: 'Press H and drag across a line of text. The highlight follows the words. Use the arrow beside the highlighter to pick a color.',
+    description: 'Choose Highlight and select a passage. The highlight follows the words. Use the arrow beside the highlighter to pick a color.',
   },
   {
     target: 'text',
     title: 'Type on the page',
-    description: 'Press T and click to type. Select words to format them. Drag the toolbar grip to move the box or the right edge to widen it.',
+    description: 'Choose Text and tap the page to type. Select words to format them. Drag the toolbar grip to move the box or the right edge to widen it.',
   },
   {
     target: 'shapes',
     title: 'Draw and move shapes',
-    description: 'Press S and drag to draw. In Select mode (V), click the outline or fill to unlock the shape. Drag to move or resize it. Click away to lock it again.',
+    description: 'Choose Shapes and drag to draw. In Select mode, tap the outline or fill to unlock the shape. Drag to move or resize it. Tap away to lock it again.',
   },
   {
     target: 'note',
     title: 'Leave a note',
-    description: 'Press N and click the page to write a note. Click its pin to reopen it. Drag the pin or the note header to move it.',
+    description: 'Choose Note and tap the page to write. Tap its pin to reopen it. Drag the pin or the note header to move it.',
   },
   {
     target: 'options',
@@ -60,7 +60,12 @@ export function StartTour({ onClose }: { onClose: () => void }) {
     } catch {
       // The tour is still available without persistent storage.
     }
-    return () => el.close();
+    const tools = document.querySelector('.tool-strip');
+    const scrollLeft = tools?.scrollLeft ?? 0;
+    return () => {
+      el.close();
+      if (tools) tools.scrollLeft = scrollLeft;
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -68,6 +73,10 @@ export function StartTour({ onClose }: { onClose: () => void }) {
     const panel = card.current!;
     const ring = focus.current!;
     const position = () => {
+      // The tools scroll horizontally on phones. Keep the current step in view.
+      if (target?.closest('.tool-strip')) {
+        target.scrollIntoView({ block: 'nearest', inline: 'center' });
+      }
       const rect = target?.getBoundingClientRect();
       const { innerWidth: width, innerHeight: height } = window;
       const left = rect ? rect.left + rect.width / 2 : width / 2;
@@ -109,7 +118,7 @@ export function StartTour({ onClose }: { onClose: () => void }) {
       <div ref={focus} className="tour-focus" aria-hidden="true" />
       <div ref={card} className="tour-card">
         <div className="tour-header">
-          <span>Folio PDF · {index + 1} of {steps.length}</span>
+          <span>ComfyPDF · {index + 1} of {steps.length}</span>
           <button type="button" className="icon-btn" aria-label="Close tour" onClick={onClose}>
             <X size={16} />
           </button>

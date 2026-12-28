@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Legal clean-room PDF annotation inspector.
- * Inspects ISO 32000 /Annots dictionaries on any PDF (e.g., saved by Microsoft Edge or EdgeFlow)
+ * Inspects ISO 32000 /Annots dictionaries on any PDF (e.g., saved by Microsoft Edge or ComfyPDF)
  * so we can verify 100% standard-compliant interoperability.
  *
  * Usage:

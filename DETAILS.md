@@ -1,4 +1,4 @@
-# Folio PDF — Project Context & Quick Reference
+# ComfyPDF — Project Context & Quick Reference
 
 Read this file first in any new session. It is the single source of truth for file layout, invariants, coordinate math, and commands so you do not need to scan the whole repository.
 
@@ -19,22 +19,22 @@ Read this file first in any new session. It is the single source of truth for fi
 - `AGENTS.md` — Session bootstrap rules & strict invariants for AI agents.
 - `README.md` — User quick-start, cross-platform downloads, web/extension builds, shortcuts, and GPL-3.0 info.
 - `package.json` — Scripts (`dev`, `build:web`, `build:extensions`, `tauri:build`, `tauri:build:appimage`, `typecheck`, `test`, `gen-icons`), dependencies (`react`, ProseMirror, `pdfjs-dist`, `pdf-lib`, `@pdf-lib/fontkit`, `perfect-freehand`, `@tauri-apps/api`). Electron removed.
-- `tsconfig.json` / `vite.config.ts` / `vitest.config.ts` / `index.html` — Bundler (`folio-pdfjs-assets` copies `cmaps/`, `standard_fonts/`, and `samples/welcome.pdf` into `dist/`), test runner, and entry HTML with CSP.
+- `tsconfig.json` / `vite.config.ts` / `vitest.config.ts` / `index.html` — Bundler (`comfypdf-pdfjs-assets` copies `cmaps/`, `standard_fonts/`, and `samples/welcome.pdf` into `dist/`), test runner, and entry HTML with CSP.
 - `.github/workflows/` — `ci.yml` (typecheck/tests/web/extensions/Rust), `pages.yml` (GitHub Pages web deploy), `release.yml` (Windows/macOS/Linux desktop matrix + web & extension release archives).
-- `extension/` — MV3 `manifest.chromium.json`, `manifest.firefox.json`, and shared `background.js` (toolbar launch + *"Open in Folio PDF"* context menu).
+- `extension/` — MV3 `manifest.chromium.json`, `manifest.firefox.json`, and shared `background.js` (toolbar launch + *"Open in ComfyPDF"* context menu).
 - `docs/EDGE_PDF_SCIENCE.md` — Legal clean-room analysis of Chromium/Edge PDF viewer mechanics & physics.
 - `docs/HOSTING_AND_PUBLISHING.md` — What to push to GitHub, web hosting, cross-platform CI releases, and Chrome/Edge/Firefox store submission guide.
-- `docs/screenshots/` — Aesthetic macOS-framed app screenshots (`hero-dark.png`, `study-mode.png`) embedded in `README.md`.
+- `docs/screenshots/` — Desktop browser screenshots (`hero-dark.png`, `study-mode.png`) embedded in `README.md`.
 - `docs/ARCHITECTURE.md` — Module boundaries, Tauri IPC contract, web storage, coordinate spaces, and undo/autosave flow.
 - `docs/ROADMAP.md` — Phased milestones (M0–M7) with completion status.
-- `scripts/build-extensions.mjs` — Packages `dist/` into `dist-ext-chromium/`, `dist-ext-firefox/`, and `release/folio-pdf-{chromium,firefox}-ext.zip` (strips meta CSP so MV3 manifest CSP applies).
+- `scripts/build-extensions.mjs` — Packages `dist/` into `dist-ext-chromium/`, `dist-ext-firefox/`, and `release/comfypdf-{chromium,firefox}-ext.zip` (strips meta CSP so MV3 manifest CSP applies).
 - `scripts/inspect-pdf-annots.mjs` — CLI to inspect `/Annots` dictionaries of edited PDFs.
 - `scripts/generate-sample-pdf.mjs` — Generates `samples/welcome.pdf` with native annotations.
 - `samples/welcome.pdf` — 3-page sample PDF with 1 native `/Highlight` and 1 native `/Ink` annotation.
 - `src/types/annotations.ts` — Annotation models (`SIDE_MARGIN_PT`, `ThemeMode`, `ToolMode`, `ShapeAnnotation`, `NoteAnnotation`, `TextAnnotation`, `TextRun`, `ImageAnnotation`, `HighlightAnnotation`, `InkAnnotation`) + light ink swatch for dark gray side gutters.
 - `src/types/tabs.ts` — Multi-tab state (`PdfTabState`, `HistorySnapshot`, `preFitZoom`, per-tab `settings: DocumentSettings`, cached `outline` & `metadata`).
 - `src/core/base64.ts` — Pure chunked Uint8Array <-> Base64 helpers shared by `fileAdapter` and `/Stamp` image serialization.
-- `src/core/coords.ts` — Zoom clamping, `computeFocalScroll`, centered-page `computeCenteredPageFocalScroll` (supporting distinct `oldPadLeft`), `computeZoomPreviewTransform` (zero-snap GPU zoom preview), PDF 72-DPI transforms, `mergeLineRects`, `screenRectToPdfQuad`.
+- `src/core/coords.ts` — Zoom clamping, `stageGutter` and `fitPageZoom` for the responsive stage, `computeFocalScroll`, centered-page `computeCenteredPageFocalScroll` (supporting distinct `oldPadLeft`), `computeZoomPreviewTransform` (zero-snap GPU zoom preview), PDF 72-DPI transforms, `mergeLineRects`, `screenRectToPdfQuad`.
 - `src/core/spoilerCovers.ts` — Lightweight study spoiler-cover state/geometry/persistence (`edgeflow.spoilerCovers.v1`, `#303030` default, curtain mode, move/edge-resize clamping).
 - `src/core/imageUtils.ts` — PNG/JPEG passthrough & WebP/GIF/BMP-to-PNG normalization plus default PDF placement math.
 - `src/core/inkMath.ts` — Coalesced pointer extraction, `buildPenCursorCss`, `perfect-freehand` polygons, hit-testing (ink/highlight/text/shape/note/image), `clipStrokeByCircle`, `applyPartialEraseToAnnotations`.
@@ -74,10 +74,11 @@ Read this file first in any new session. It is the single source of truth for fi
 - `src/components/SelectionPopover.tsx` — Floating mini-toolbar (`Highlight` swatches + `Copy`, and recolor/remove on existing highlights).
 - `src/App.tsx` — Multi-tab lifecycle, instant O(1) Page-1 open + original bytes from `pdfDoc.getData()` on save for evicted desktop PDFs of at least 64 MiB + delayed background worker hydration/TOC/metadata, off-thread 1500 ms debounced in-place autosave (`useObjectStreams: false`), per-PDF persisted reading/tool settings (`edgeflow.docSettings.v1`, flushed on close/unload), auto-return to Select after placing text, a Note or a Shape, persisted Spoiler Covers mounted only with an active document (`Ctrl+Alt+H`, `Ctrl+Alt+U`), universal window-wide drag-and-drop, shortcuts (`Ctrl+B`, `Ctrl+W`, `Ctrl+Tab`, `V/H/D/T/S/N/I/E`).
 - `tests/` — Vitest suites (`textEditor.test.ts`, `coords.test.ts`, `inkMath.test.ts`, `pdfLoader.test.ts`, `pdfSerializer.test.ts`, `fileAdapter.test.ts`, `preferencesAndMeta.test.ts`, `shapeGeometry.test.ts`, `spoilerCovers.test.ts`, `webStorage.test.ts`, `stress.test.ts`).
-- `src-tauri/` — Tauri v2 native Rust shell (`folio-pdf` / `folio_pdf_lib`, `io.github.indeedsunil.foliopdf`, `targets: "all"`): `Cargo.toml` (`GPL-3.0-only`), `tauri.conf.json` (`decorations: false`), `capabilities/default.json` (`core:window:allow-*`), `src/main.rs` (native GPU-composited entry), `src/lib.rs` (session file grants, borrowed raw IPC bodies, close-flush guard, `app_handle().emit` drag-drop), `src/file_service.rs` (`stat_pdf_file`, `read_raw_bytes`, atomic `temp -> sync_all -> rename` + mtime conflict + Rust tests), `icons/` (`16`, `32`, `48`, `128`, `128@2x`, `icon.png`, `icon.ico`, `icon.icns`).
+- `src-tauri/` — Tauri v2 native Rust shell (`comfypdf` / `comfypdf_lib`, `io.github.indeedsunil.foliopdf`, `targets: "all"`): `Cargo.toml` (`GPL-3.0-only`), `tauri.conf.json` (`decorations: false`), `capabilities/default.json` (`core:window:allow-*`), `src/main.rs` (native GPU-composited entry), `src/lib.rs` (session file grants, borrowed raw IPC bodies, close-flush guard, `app_handle().emit` drag-drop), `src/file_service.rs` (`stat_pdf_file`, `read_raw_bytes`, atomic `temp -> sync_all -> rename` + mtime conflict + Rust tests), `icons/` (`16`, `32`, `48`, `128`, `128@2x`, `icon.png`, `icon.ico`, `icon.icns`).
 - `scripts/run-tauri.mjs` — Runs `cargo`/`tauri` with `RUSTUP_HOME`/`CARGO_HOME`/`XDG_CACHE_HOME` pinned to `./.toolchain/` (workspace-local Rust, gitignored).
-- `src/folio.svg` — Folded F used for the favicon, launch screen, welcome artwork and desktop window menu.
-- `scripts/generate-icons.mjs` — Uses the installed Tauri CLI to rasterize `src/folio.svg` for the desktop and extension icons (`PNG`, `ICO`, `ICNS`).
+- `src/mark.svg` — Monochrome smiling page master for ComfyPDF. Run `npm run gen-icons` after changing it, then `npm run gen-sample` to refresh the logo in the sample PDF.
+- `src/favicon.svg` — Generated coral app icon used for the favicon, launch screen, welcome artwork and desktop window menu.
+- `scripts/generate-icons.mjs` — Uses the installed Tauri CLI to rasterize `src/favicon.svg` for the desktop and extension icons (`PNG`, `ICO`, `ICNS`).
 - `src/fonts/fonts.css` and `src/fonts/*.ttf` — 18 offline Latin faces for DM Sans, Lora, Playfair Display, IBM Plex Mono and Caveat. Shared by CSS and the PDF worker. Decompressed from Fontsource WOFF2 files (DM Sans 6.0.0, others 6.0.1) with `wawoff2`. Each family's SIL license is in `public/fonts/<family>-OFL.txt`.
 - `public/fonts/geist-latin.woff2` and `public/fonts/geist-OFL.txt` — Offline Geist Sans UI font and SIL license from `@fontsource-variable/geist` 6.0.1.
 
@@ -113,10 +114,12 @@ Read this file first in any new session. It is the single source of truth for fi
 - [x] M6.5: Movable/resizable shapes, `/Stamp` image annotations, 260 pt private `/EFMarginData` side-margin gutters, exit confirmation & 7-PDF stress suite (Complete)
 - [x] M6.6: Large-PDF fast startup + loading screen, off-thread `pdfSerializer.worker.ts` + raw binary Tauri IPC, WebKitGTK VRAM/scroll crash hardening, universal drag-and-drop, Chapters/Metadata sidebar, browser-style `+` tab button & persisted preferences (Complete)
 - [x] M6.7: Wayland/Hyprland client-side window chrome (drag, min/max/close, right-click window menu, 8-edge resize grips), isolated per-tab `PDFWorker`s, `>= 64 MB` idle buffer eviction, true O(log N) windowed DOM virtualization & `.endOfContent` text-selection fix (Complete)
-- [x] M6.8: Restored WebKit2GTK GPU compositing, centered-page focal zoom fix (`computeCenteredPageFocalScroll`), per-stroke `WeakMap` path cache + rAF live ink coalescing + deferred `TextLayer` + `React.memo(PdfPageView)` + wider pre-render overscan, lightweight built-in Spoiler Cover study overlay, responsive toolbar wrapping fix, **Folio PDF** rename, real screenshots & README, and Git initialization (Complete)
+- [x] M6.8: Restored WebKit2GTK GPU compositing, centered-page focal zoom fix (`computeCenteredPageFocalScroll`), per-stroke `WeakMap` path cache + rAF live ink coalescing + deferred `TextLayer` + `React.memo(PdfPageView)` + wider pre-render overscan, lightweight built-in Spoiler Cover study overlay, responsive toolbar wrapping fix, initial rebrand, real screenshots & README, and Git initialization (Complete)
 - [x] M6.9: UX polish — collapsed-by-default Chapters outline (single-chapter expand), one-shot tab-scoped chapter jump fix, per-PDF persisted settings (`edgeflow.docSettings.v1`, LRU 200), and auto-return to Select tool after placing one Note or Shape (Complete)
 - [x] M6.10: Dark/Light theme, borderless theme-adaptive margin text, smooth zero-snap centered zoom (`computeZoomPreviewTransform`), WebKit2GTK vector font paths + bundled CMaps/standard fonts (fixes `☒` tofu glyphs), 2× minimum PDF supersampling for crisp text, and `Ctrl+W` close-tab confirmation (Complete)
 - [x] M6.11: Save integrity, desktop file and renderer isolation, annotation validation, worker cleanup, lazy serializer fallback, dependency updates and desktop smoke tests.
 - [x] M7: Open-source GPL-3.0 release — removed Electron, web app with opt-in persistent IndexedDB storage & permission dialog, Chromium & Firefox MV3 extensions, cross-platform GitHub Actions CI/Release/Pages workflows, `CONTRIBUTING.md` & hosting guide (Complete)
 - [x] M7 editing update — Lock text and shapes until clicked, apply inline styles to selected text, support large multiline pastes and preserve mixed styles on repeated saves.
 - [x] M7 typography update — Custom point sizes, five new offline font families, embedded PDF text appearances and sticky note typography with independent defaults.
+- [x] M7 mobile web update — Per-tab viewport width measurement and automatic fit on narrow screens, safe-area insets, horizontally scrollable annotation tools, compact landscape dock, touch selection and tour positioning. Page coordinates and save formats are unchanged.
+- [x] M7 ComfyPDF release branding — Renamed the UI, packages, extension actions and release archives. Retained the original Tauri identifier, Firefox add-on ID, browser storage keys, PDF metadata keys and GitHub paths for compatibility.

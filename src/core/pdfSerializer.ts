@@ -556,7 +556,7 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
     }
   }
 
-  // Hydrate EdgeFlow private gray-margin annotations from Catalog /EFMarginData stream
+  // Hydrate ComfyPDF private gray-margin annotations from Catalog /EFMarginData stream
   const marginRaw = pdfDoc.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY));
   if (marginRaw) {
     const lookedUp = pdfDoc.context.lookup(marginRaw);
@@ -1006,7 +1006,7 @@ function createNoteAppearanceRef(
 }
 
 /**
- * Idempotently writes EdgeFlow-managed annotations into `pdfBytes` while preserving
+ * Idempotently writes ComfyPDF-managed annotations into `pdfBytes` while preserving
  * all unrelated PDF objects (hyperlinks, forms, signatures) and untouched third-party annotations.
  * Any existing `ef-*` annotations or keys listed in `deletedKeys` are stripped before writing.
  */

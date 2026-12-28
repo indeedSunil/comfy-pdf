@@ -1,5 +1,5 @@
 {
-  "name": "folio-pdf",
+  "name": "comfypdf",
   "version": "0.1.0",
   "description": "Fast, open-source PDF editor with smooth focal zoom, wet ink, shapes, images, side margins, and atomic in-place autosave.",
   "license": "GPL-3.0-only",

@@ -1,12 +1,12 @@
 [package]
-name = "folio-pdf"
+name = "comfypdf"
 version = "0.1.0"
 description = "Fast, open-source PDF editor with smooth focal zoom, wet ink, shapes, images, side margins, and atomic in-place autosave."
 license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]
-name = "folio_pdf_lib"
+name = "comfypdf_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

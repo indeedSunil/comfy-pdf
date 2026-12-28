@@ -39,7 +39,7 @@ git push -u origin master
 
 ## 2. Host the Web Version
 
-The web build is a static site (`dist/`) that runs **100% client-side** in the browser with zero backend required. On a user's first edit, Folio PDF prompts them to opt into local persistent autosave (`IndexedDB` + `navigator.storage.persist()`).
+The web build is a static site (`dist/`) that runs **100% client-side** in the browser with zero backend required. On a user's first edit, ComfyPDF prompts them to opt into local persistent autosave (`IndexedDB` + `navigator.storage.persist()`).
 
 ### Option A: GitHub Pages (Recommended — Free & Automated)
 1. Push your repo to GitHub (`.github/workflows/pages.yml` is already included).
@@ -64,7 +64,7 @@ Because Tauri v2 builds native binaries per OS, `.github/workflows/release.yml` 
 - **Linux:** `.AppImage`, `.deb`, `.rpm` (`ubuntu-22.04`)
 - **Windows:** NSIS `.exe`, `.msi` (`windows-latest`)
 - **macOS (Apple Silicon & Intel):** `.dmg` (`aarch64-apple-darwin`, `x86_64-apple-darwin`)
-- **Web & Browser Extensions:** `folio-pdf-web.zip`, `folio-pdf-chromium-ext.zip`, `folio-pdf-firefox-ext.zip`
+- **Web & Browser Extensions:** `comfypdf-web.zip`, `comfypdf-chromium-ext.zip`, `comfypdf-firefox-ext.zip`
 
 ### How to Publish a Release
 1. Bump `"version"` in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `extension/manifest.chromium.json`, and `extension/manifest.firefox.json` to match (e.g., `0.1.0`).
@@ -76,7 +76,7 @@ Because Tauri v2 builds native binaries per OS, `.github/workflows/release.yml` 
 3. Wait for **Actions → Release** to finish (~10–15 minutes).
 4. Go to **GitHub → Releases**, review the generated draft release notes, verify all platform artifacts are attached, and click **Publish release**.
 
-> **Note on code signing:** Unsigned Windows/macOS installers work for open-source releases, though users will see standard SmartScreen / Gatekeeper prompts (on macOS: right-click → Open, or `xattr -cr "/Applications/Folio PDF.app"`). You can add signing secrets later if you buy certificates.
+> **Note on code signing:** Unsigned Windows/macOS installers work for open-source releases, though users will see standard SmartScreen / Gatekeeper prompts (on macOS: right-click → Open, or `xattr -cr "/Applications/ComfyPDF.app"`). You can add signing secrets later if you buy certificates.
 
 ---
 
@@ -90,7 +90,7 @@ npm run build:extensions
 
 Outputs:
 - Unpacked folders: `dist-ext-chromium/`, `dist-ext-firefox/`
-- Store-ready ZIP archives: `release/folio-pdf-chromium-ext.zip`, `release/folio-pdf-firefox-ext.zip`
+- Store-ready ZIP archives: `release/comfypdf-chromium-ext.zip`, `release/comfypdf-firefox-ext.zip`
 
 ### Load Locally for Testing
 - **Chrome / Brave / Edge / Chromium:**
@@ -105,13 +105,13 @@ Outputs:
 ### Publish to Extension Stores
 1. **Chrome Web Store:**
    - Register at the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) (one-time \$5 fee).
-   - Upload `release/folio-pdf-chromium-ext.zip`.
+   - Upload `release/comfypdf-chromium-ext.zip`.
    - Provide screenshots from `docs/screenshots/`, a short privacy statement (*"All PDFs are processed locally on your device; no files or telemetry are transmitted."*), and submit for review.
-   - Note: justify `contextMenus`, `storage`, `unlimitedStorage`, and optional `<all_urls>` host permission (used solely for *"Open in Folio PDF"* on remote PDF links).
+   - Note: justify `contextMenus`, `storage`, `unlimitedStorage`, and optional `<all_urls>` host permission (used solely for *"Open in ComfyPDF"* on remote PDF links).
 2. **Microsoft Edge Add-ons:**
-   - Reuse the exact same `release/folio-pdf-chromium-ext.zip` at [Microsoft Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview) (free).
+   - Reuse the exact same `release/comfypdf-chromium-ext.zip` at [Microsoft Partner Center](https://partner.microsoft.com/dashboard/microsoftedge/overview) (free).
 3. **Firefox Add-ons (AMO):**
    - Sign in at [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) (free).
-   - Upload `release/folio-pdf-firefox-ext.zip`.
+   - Upload `release/comfypdf-firefox-ext.zip`.
    - Upload a source code archive when prompted (Mozilla requires reproducible source for bundled/minified Vite builds — provide a clean zip of the repo excluding `node_modules/`, `dist/`, and `src-tauri/target/`, with build steps: `npm ci && npm run build:ext:firefox`).
    - Once signed by AMO, Firefox users can install it permanently with one click!

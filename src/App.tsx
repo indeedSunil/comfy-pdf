@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Compass, FileText, FolderOpen } from 'lucide-react';
 import { shouldOfferTour, StartTour } from './components/StartTour';
-import folioIcon from './folio.svg';
-import { clampZoom, type PdfPoint } from './core/coords';
+import appIcon from './favicon.svg';
+import { clampZoom, fitPageZoom, type PdfPoint } from './core/coords';
 import {
   confirmHostWindowClose,
   decodeFileUriList,
@@ -117,6 +117,7 @@ function inferImageMimeFromPath(filePath: string): string | null {
 }
 
 interface TabRuntime {
+  viewportWidth: number;
   hydration: Promise<Error | null>;
   inFlightPromise: Promise<boolean> | null;
   autosaveTimer: number | null;
@@ -216,7 +217,7 @@ export default function App() {
   // Leave the discard choice meaningful even if the dialog stays open past the debounce.
   autosaveEnabledRef.current = autosaveEnabled && !exitPrompt;
 
-  const viewportWidthRef = useRef(960);
+  const viewportWidthRef = useRef(window.innerWidth);
   const isDrawingRef = useRef(false);
   const lastEraseGestureIdRef = useRef<string | null>(null);
 
@@ -227,6 +228,7 @@ export default function App() {
     let rt = tabRuntimeRef.current.get(tabId);
     if (!rt) {
       rt = {
+        viewportWidth: window.innerWidth,
         hydration: Promise.resolve(null),
         inFlightPromise: null,
         autosaveTimer: null,
@@ -569,22 +571,19 @@ export default function App() {
         throw err;
       }
 
-      const defaultZoom =
-        sizes.length > 0
-          ? Number(
-              clampZoom(
-                Math.min(1.25, Math.max(0.6, (viewportWidthRef.current - 56) / sizes[0].widthPt))
-              ).toFixed(3)
-            )
-          : 1.2;
+      const viewWidth = window.innerWidth;
+      const fit = sizes.length
+        ? fitPageZoom(viewWidth, sizes[0].widthPt, viewWidth <= 640)
+        : 1.2;
+      const defaultZoom = Math.min(1.25, fit);
 
       const docKey = getDocumentSettingsKey(handle.filePath, handle.fileName);
       const savedSettings = loadDocumentSettings(docKey);
       const initialDocSettings: DocumentSettings = savedSettings
         ? { ...savedSettings }
         : getDefaultDocumentSettings();
-      const restoredZoom =
-        savedSettings?.zoom !== undefined ? clampZoom(savedSettings.zoom) : defaultZoom;
+      const savedZoom = savedSettings?.zoom !== undefined ? clampZoom(savedSettings.zoom) : defaultZoom;
+      const restoredZoom = viewWidth <= 1024 ? Math.min(savedZoom, fit) : savedZoom;
       const restoredPage =
         savedSettings?.currentPage !== undefined
           ? Math.max(1, Math.min(Math.max(1, sizes.length), Math.round(savedSettings.currentPage)))
@@ -592,7 +591,7 @@ export default function App() {
       const restoredScrollLeft =
         savedSettings?.scrollLeft !== undefined ? Math.max(0, savedSettings.scrollLeft) : 0;
       const restoredScrollTop =
-        savedSettings?.scrollTop !== undefined ? Math.max(0, savedSettings.scrollTop) : 0;
+        savedSettings?.scrollTop !== undefined ? Math.max(0, savedSettings.scrollTop * restoredZoom / savedZoom) : 0;
 
       const rawBytes = handle.bytes;
       const evictIdleBuffer = canStreamHandleFromDisk(handle.filePath, sizeBytes);
@@ -1690,13 +1689,13 @@ export default function App() {
     [schedulePersistTabSettings]
   );
 
-  const handleFitWidth = useCallback(() => {
+  const handleFitWidth = useCallback((toggle: boolean) => {
     const tabId = activeTabIdRef.current;
     if (!tabId) return;
     const tab = tabsRef.current.get(tabId);
     if (!tab || tab.pageSizes.length === 0) return;
 
-    if (tab.preFitZoom !== null) {
+    if (toggle && tab.preFitZoom !== null) {
       const restoreZoom = tab.preFitZoom;
       commitTabState(tabId, (prev) => ({
         ...prev,
@@ -1708,10 +1707,9 @@ export default function App() {
     }
 
     const maxPt = Math.max(...tab.pageSizes.map((p) => p.widthPt));
-    const availablePx = Math.max(240, viewportWidthRef.current - 56);
-    const fitZoom = Number(clampZoom(availablePx / maxPt).toFixed(3));
+    const fitZoom = fitPageZoom(viewportWidthRef.current, maxPt, window.innerWidth <= 640);
 
-    if (Math.abs(tab.zoom - fitZoom) < 0.02) {
+    if (toggle && Math.abs(tab.zoom - fitZoom) < 0.02) {
       commitTabState(tabId, (prev) => ({
         ...prev,
         zoom: 1.0,
@@ -1723,7 +1721,7 @@ export default function App() {
 
     commitTabState(tabId, (prev) => ({
       ...prev,
-      preFitZoom: prev.zoom,
+      preFitZoom: prev.preFitZoom ?? prev.zoom,
       zoom: fitZoom,
     }));
     schedulePersistTabSettings(tabId);
@@ -1883,8 +1881,22 @@ export default function App() {
   );
 
   const handleViewportWidthMeasure = useCallback((widthPx: number) => {
+    const tabId = activeTabIdRef.current;
+    if (!tabId || widthPx <= 0) return;
     viewportWidthRef.current = widthPx;
-  }, []);
+    const runtime = getOrCreateRuntime(tabId);
+    const previousWidth = runtime.viewportWidth;
+    runtime.viewportWidth = widthPx;
+    if (Math.abs(previousWidth - widthPx) < 1) return;
+
+    // Refit on rotation or split-screen resize. Height-only keyboard changes leave zoom alone.
+    commitTabState(tabId, (tab) => {
+      if (!tab.pageSizes.length || (window.innerWidth > 1024 && tab.preFitZoom === null)) return tab;
+      const widest = tab.pageSizes.reduce((max, page) => Math.max(max, page.widthPt), 0);
+      const zoom = fitPageZoom(widthPx, widest, window.innerWidth <= 640);
+      return tab.zoom === zoom ? tab : { ...tab, zoom };
+    });
+  }, [commitTabState]);
 
   const handlePageIntrinsicSize = useCallback(
     (pageNumber: number, widthPt: number, heightPt: number) => {
@@ -2261,9 +2273,9 @@ export default function App() {
           <div className="empty-state">
             <div className="empty-card">
               <div className="welcome-art" aria-hidden="true">
-                <img src={folioIcon} width="72" height="72" alt="" />
+                <img src={appIcon} width="72" height="72" alt="" />
               </div>
-              <h1 className="empty-title">Folio PDF</h1>
+              <h1 className="empty-title">ComfyPDF</h1>
               <p className="empty-subtitle">
                 Open a PDF or drop one here to read, highlight, and take notes.
               </p>

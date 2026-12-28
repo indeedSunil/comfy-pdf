@@ -221,7 +221,7 @@ describe('inkMath', () => {
       x: 100,
       y: 500,
       width: 180,
-      text: 'Hello EdgeFlow',
+      text: 'Hello ComfyPDF',
       fontFamily: 'sans',
       fontSize: 14,
       color: '#1A1A1A',

@@ -100,7 +100,7 @@ for (const target of targets) {
     );
   }
 
-  const zipPath = path.join(releaseDir, `folio-pdf-${target}-ext.zip`);
+  const zipPath = path.join(releaseDir, `comfypdf-${target}-ext.zip`);
   createZip(outDir, zipPath);
   const sizeMb = (fs.statSync(zipPath).size / (1024 * 1024)).toFixed(2);
   console.log(`Built ${target} extension -> ${path.relative(rootDir, outDir)}/ & ${path.relative(rootDir, zipPath)} (${sizeMb} MB)`);

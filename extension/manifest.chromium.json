@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Folio PDF",
+  "name": "ComfyPDF",
   "version": "0.1.0",
   "description": "Fast, open-source PDF reader and annotator with focal zoom, wet ink, shapes, side margins, spoiler covers, and persistent local autosave.",
   "icons": {
@@ -10,7 +10,7 @@
     "128": "icons/128.png"
   },
   "action": {
-    "default_title": "Open Folio PDF",
+    "default_title": "Open ComfyPDF",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png",

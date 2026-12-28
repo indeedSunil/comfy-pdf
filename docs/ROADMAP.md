@@ -68,12 +68,12 @@
 - [x] Isolated per-tab `PDFWorker` instances (fixing shared-worker termination crash on tab close), `>= 64 MB` idle buffer eviction, `hasPotentialEditableAnnotations` zero-allocation pre-check, `useObjectStreams: false` fast saving, and 4s idle serializer worker heap reclamation
 - [x] True O(log N) windowed DOM page virtualization (~6–8 mounted `PdfPageView` components regardless of page count) + `.endOfContent` text-selection anchor guard fixing whole-PDF runaway text selection
 
-## M6.8: Smooth Annotations & Scrolling, Centered Focal Zoom, Spoiler Cover, Responsive Fix & Folio PDF Release
+## M6.8: Smooth Annotations & Scrolling, Centered Focal Zoom, Spoiler Cover, Responsive Fix & Initial Release
 - [x] Re-enabled native GPU compositing in `src-tauri/src/main.rs` (eliminates software CPU bottleneck during ink, zoom, and scrolling)
 - [x] Centered-page focal zoom fix (`computeCenteredPageFocalScroll`) preventing leftward page shift when zooming with mouse wheel
 - [x] `WeakMap` per-stroke SVG path cache + rAF live ink/shape coalescing + `React.memo(PdfPageView)` + 140 ms deferred `TextLayer` + `1200px` pre-render overscan
 - [x] Lightweight built-in **Spoiler Cover** overlay (`spoilerCovers.ts`, `SpoilerCoverLayer.tsx`) inspired by `indeedSunil/spoiler-cover` (move, 8-edge resize, Lock, Click-Through, Curtain mode, Color/Opacity, `Ctrl+Alt+H`, `Ctrl+Alt+U`, `Esc`)
-- [x] Responsive toolbar wrapping fix across narrow/half-screen windows (`821px–1120px`), renamed app to **Folio PDF**, captured real screenshots (`docs/screenshots/`), wrote release `README.md`, and initialized Git repository
+- [x] Responsive toolbar wrapping fix across narrow/half-screen windows (`821px–1120px`), captured real screenshots (`docs/screenshots/`), wrote release `README.md`, and initialized Git repository
 
 ## M6.9: Outline, Chapter Jump, Per-PDF Settings & Single-Placement Tool UX
 - [x] Chapters/Outline tree starts collapsed by default and expands only the clicked chapter (resets on tab switch)
@@ -104,11 +104,13 @@
 - [x] Cross-platform GitHub Actions workflows (`ci.yml`, `pages.yml`, `release.yml` for Windows/macOS/Linux + web/extensions)
 - [x] GPL-3.0-only `LICENSE`, `CONTRIBUTING.md`, `docs/HOSTING_AND_PUBLISHING.md`, and updated `README.md`
 - [x] Apply shared monochrome light and dark styles to tabs, top and bottom docks, panels, menus and dialogs while preserving document and annotation colors.
-- [x] Use the folded F on launch and across app icons, bundle Geist Sans, animate page loading and keep saved spoiler covers off the welcome screen.
+- [x] Use a shared logo on launch and across app icons, bundle Geist Sans, animate page loading and keep saved spoiler covers off the welcome screen.
 - [x] Add an optional first-use tour, restyle sticky notes and text editing, restore font and size menus, and support dragging edited notes and shapes in Select mode.
 - [x] Lock shapes and text until clicked. Add a focus outline, toolbar grip and width control for text boxes.
 - [x] Support scrollable multiline paste, selection-only formatting, caret styles, overflow notices and rich `/FreeText` round trips on pages and in margins.
 - [x] Add five offline fonts, custom decimal point sizes, embedded PDF text appearances and independent per-document defaults for text and sticky notes.
+- [x] Fit pages to phone and tablet widths, adapt controls on rotation and keep tool menus, dialogs and tour steps within the screen.
+- [x] Rename the editor to ComfyPDF and use a smiling folded page for the browser, desktop, extensions and sample document. Keep existing local data and install IDs.
 
 ## Future Enhancements
 - [ ] Ctrl+F text search highlight and sidebar page thumbnails

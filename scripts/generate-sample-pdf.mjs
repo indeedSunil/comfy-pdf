@@ -19,26 +19,27 @@ import {
 
 async function main() {
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle('Folio PDF — Interactive Sample Document');
-  pdfDoc.setProducer('Folio PDF Sample Generator');
-  pdfDoc.setCreator('Folio PDF');
+  pdfDoc.setTitle('ComfyPDF — Interactive Sample Document');
+  pdfDoc.setProducer('ComfyPDF Sample Generator');
+  pdfDoc.setCreator('ComfyPDF');
 
+  const icon = await pdfDoc.embedPng(await fs.readFile('src-tauri/icons/128x128.png'));
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
   const pagesContent = [
     {
-      heading: 'Folio PDF — Interactive Study Workspace',
+      heading: 'ComfyPDF — Interactive Study Workspace',
       subtitle: 'Page 1 of 3 • Smooth Zoom, Text-Snap Highlights & In-Place Autosave',
       paragraphs: [
-        'Welcome to Folio PDF! This sample PDF lets you test text selection, snapped highlighting, low-latency wet ink, shapes, inserted images, side-margin notes, and atomic in-place autosaving.',
-        'Unlike browser PDF viewers that spawn "document (1).pdf" duplicates in your Downloads folder on every save, Folio PDF writes standard ISO 32000 /Annots back into the original file atomically via temp-file + fsync + rename.',
+        'Welcome to ComfyPDF! This sample PDF lets you test text selection, snapped highlighting, low-latency wet ink, shapes, inserted images, side-margin notes, and atomic in-place autosaving.',
+        'Unlike browser PDF viewers that spawn "document (1).pdf" duplicates in your Downloads folder on every save, ComfyPDF writes standard ISO 32000 /Annots back into the original file atomically via temp-file + fsync + rename.',
         'Try selecting any sentence on this page to reveal the floating mini-toolbar, or hold Ctrl + Mouse Wheel (or trackpad pinch) to experience smooth cursor-anchored zooming.',
         'Pre-existing native Highlight (below) and Ink (on Page 2) were written as standard PDF objects so you can also inspect them with: npm run inspect-pdf -- samples/welcome.pdf',
       ],
     },
     {
-      heading: 'How Folio PDF Keeps Annotation Fluid',
+      heading: 'How ComfyPDF Keeps Annotation Fluid',
       subtitle: 'Page 2 of 3 • Wet Ink, Coalesced Pointer Events & Dual Vector Eraser',
       paragraphs: [
         '1. Compositor-First Zoom: During active pinch or Ctrl+Wheel gestures, cached page layers scale via GPU CSS transforms anchored at the cursor. Crisp hi-DPI rasterization happens only after zoom settles.',
@@ -54,7 +55,7 @@ async function main() {
         'Tools: V Select, H Highlight, D Draw Ink (Shift for straight line), T Text Box, S Shapes, N Sticky Note, I Insert Image (or Ctrl+V paste), and E Eraser.',
         'Shapes & Images: Double-click any shape in Select mode to move or resize it. Draw, type, or drop images even into the left and right gray side margins for deep study notes.',
         'File & History: Ctrl+O opens a PDF, Ctrl+S saves immediately in-place, Ctrl+Shift+S opens Save As, Ctrl+Tab switches tabs, and Ctrl+Z / Ctrl+Y undo or redo edits.',
-        'All on-page annotations created by Folio PDF include standard /AP appearance streams and /NM identifiers prefixed with "ef-" so repeated autosaves never duplicate objects or alter hyperlinks and forms.',
+        'All on-page annotations created by ComfyPDF include standard /AP appearance streams and /NM identifiers prefixed with "ef-" so repeated autosaves never duplicate objects or alter hyperlinks and forms.',
       ],
     },
   ];
@@ -91,9 +92,10 @@ async function main() {
       y: pageHeight - 76,
       width: maxWidth,
       height: 2,
-      color: rgb(0.0, 0.47, 0.83),
+      color: rgb(0.855, 0.286, 0.22),
     });
 
+    page.drawImage(icon, { x: pageWidth - marginX - 32, y: pageHeight - 65, width: 32, height: 32 });
     page.drawText(spec.heading, {
       x: marginX,
       y: pageHeight - 58,
@@ -178,7 +180,7 @@ async function main() {
         Subtype: 'Ink',
         Rect: [marginX + 14, 232, marginX + 460, 288],
         InkList: [wavePoints],
-        C: [0.0, 0.47, 0.83],
+        C: [0.855, 0.286, 0.22],
         CA: 0.95,
         BS: {
           Type: 'Border',

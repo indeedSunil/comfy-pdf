@@ -80,7 +80,7 @@ Firefox's built-in PDF.js viewer historically exports edits by triggering a brow
    - Ink strokes are written as `/Subtype /Ink` with `/Rect`, `/InkList` (array of `[x1, y1, x2, y2, ...]`), `/BS << /Type /Border /W width >>`, `/C`, `/CA`, and `/AP << /N ... >>`.
    - Including `/AP` guarantees that **any** viewer (Edge, Chrome, Acrobat, macOS Preview) renders the exact stroke width, opacity, and multiply blend even if it does not synthesize dynamic appearances.
 2. **Idempotent Autosave Deduplication (`/NM`):**
-   - Every annotation managed by EdgeFlow carries a unique `/NM` name prefixed with `ef-`. On every save cycle, existing `ef-*` entries and explicitly deleted `/NM` entries are stripped before re-serializing current state—making repeated autosaves 100% idempotent while leaving hyperlinks, bookmarks, form fields, and third-party annotations untouched.
+   - Every annotation managed by ComfyPDF carries a unique `/NM` name prefixed with `ef-`. On every save cycle, existing `ef-*` entries and explicitly deleted `/NM` entries are stripped before re-serializing current state—making repeated autosaves 100% idempotent while leaving hyperlinks, bookmarks, form fields, and third-party annotations untouched.
 3. **Crash-Safe Atomic In-Place Overwrite:**
    - Never truncate the target file in place (`fs.writeFile` directly can leave a 0-byte corrupted PDF if power drops mid-write).
    - Instead: write to a hidden temporary file in the **same directory** (`.filename.pid.uuid.tmp`) -> `fsync` -> `fs.rename(tmp, originalPath)` (atomic POSIX/NTFS directory entry swap).

@@ -1,6 +1,6 @@
-# Contributing to Folio PDF
+# Contributing to ComfyPDF
 
-Thanks for contributing to Folio PDF! This project is licensed under **GPL-3.0-only** — any distributed modifications or forks must also remain open source under GPL-3.0.
+Thanks for contributing to ComfyPDF! This project is licensed under **GPL-3.0-only** — any distributed modifications or forks must also remain open source under GPL-3.0.
 
 ## Local Setup
 

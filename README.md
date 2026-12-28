@@ -1,6 +1,8 @@
 <div align="center">
 
-# Folio PDF
+<img src="src/favicon.svg" alt="" width="76" height="76" />
+
+# ComfyPDF
 
 Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**, the **Web**, and **Chromium / Firefox**.
 
@@ -12,7 +14,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 <br />
 
-<img src="docs/screenshots/hero-dark.png" alt="Folio PDF workspace in a macOS frame" width="900" />
+<img src="docs/screenshots/hero-dark.png" alt="ComfyPDF editor with the sample document open" width="900" />
 
 </div>
 
@@ -21,6 +23,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 ## Features
 
 ### Reading & Performance
+- **Mobile web** — Swipe the tool row sideways for more annotation tools. Use the zoom menu to return to **Fit Width** or tap **+** in the tab bar to open another PDF.
 - **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **More (…) → Start tour**.
 - **Multi-tab workspace** — Open multiple PDFs side by side with browser-style tabs, unsaved-change indicators, universal drag-and-drop onto any part of the window, `Ctrl + Tab` switching, and `Ctrl + W` close confirmation.
 - **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
@@ -34,10 +37,10 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 - **Text-snapped highlighter (`H`)** — Merges selection rects cleanly into ISO 32000 `QuadPoints` with `multiply` blending and a floating selection popover (`Highlight`, `Recolor`, `Copy`, `Delete`).
 - **Wet-ink pen (`D`)** — Coalesced high-frequency pointer sampling with `perfect-freehand` variable-width ribbons, custom pen-nib cursor, colors, widths, and **`Shift` + Draw** for perfectly straight lines.
 - **Dual vector eraser (`E`)** — Switch between **Whole-stroke** erasure and **Part-by-part** analytical circle-clipping erasure with adjustable radius.
-- **Formatted text boxes (`T`)** — Click a box to edit it. Select words to change their **bold**, *italic*, underline, font, size or color. With no selection, changes apply to the next text you type. Drag the toolbar grip to move the box and the right edge to change its width. Long pastes scroll inside the editor. Folio saves the entire text and warns when it extends beyond the page.
+- **Formatted text boxes (`T`)** — Click a box to edit it. Select words to change their **bold**, *italic*, underline, font, size or color. With no selection, changes apply to the next text you type. Drag the toolbar grip to move the box and the right edge to change its width. Long pastes scroll inside the editor. ComfyPDF saves the entire text and warns when it extends beyond the page.
 - **Font choices** — Choose Sans, Serif, Mono, DM Sans, Lora, Playfair Display, IBM Plex Mono or Caveat. Type a size from 6 to 144 pt (including decimals) and press Enter, or pick a preset. The arrows beside Text and Note set separate defaults for each PDF. The five added families are bundled for offline use.
 - **Shapes (`S`)** — Native `/Square`, `/Circle`, and `/Line` with outline, fill, and borderless toggles, `Shift` aspect/45° angle lock, and resize handles. In Select mode, click the outline or filled area to unlock a shape, then drag to move or resize it. Click away or press `Esc` to lock text and shapes again.
-- **Sticky notes (`N`)** — Click a colored pin to edit a note. Choose a font and size for the whole note. Folio remembers these choices when you reopen the PDF. Other viewers control their own note popups. Drag the pin or the open note’s header to move it.
+- **Sticky notes (`N`)** — Click a colored pin to edit a note. Choose a font and size for the whole note. ComfyPDF remembers these choices when you reopen the PDF. Other viewers control their own note popups. Drag the pin or the open note’s header to move it.
 - **Images (`I`)** — Insert PNG/JPEG/WebP/GIF/BMP via file picker, drag-and-drop at cursor, or `Ctrl + V` clipboard paste (`/Stamp` + `/AP`, movable and aspect-locked corner resize).
 - **Borderless side-margin gutters** — Expand the outer left and right margins to draw, write, pin notes, or drop images *outside* the PDF page without altering PDF page dimensions (persisted privately inside `/EFMarginData`). Margin text has no clunky background box and automatically adapts black/white contrast for Dark and Light mode.
 - **Single-placement flow & history** — Placing text, a sticky note or a shape automatically returns to Select/Scroll mode; full **Undo / Redo** (`Ctrl + Z` / `Ctrl + Y`).
@@ -52,7 +55,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 - **100% local, zero telemetry** — Your PDFs never leave your device.
 
 <div align="center">
-  <img src="docs/screenshots/study-mode.png" alt="Document Info sidebar and Spoiler Cover study overlay in a macOS frame" width="840" />
+  <img src="docs/screenshots/study-mode.png" alt="ComfyPDF document info sidebar and spoiler cover for studying" width="840" />
 </div>
 
 ---
@@ -61,19 +64,19 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 | Platform | Download / Link |
 | :--- | :--- |
-| **Web App (instant, no install)** | [indeedsunil.github.io/folio-pdf](https://indeedsunil.github.io/folio-pdf/) |
+| **Web App (instant, no install)** | [Open ComfyPDF](https://indeedsunil.github.io/folio-pdf/) |
 | **Linux** | [AppImage / `.deb` / `.rpm`](https://github.com/indeedSunil/folio-pdf/releases/latest) |
 | **Windows** | [`.exe` Installer / `.msi`](https://github.com/indeedSunil/folio-pdf/releases/latest) |
 | **macOS (Apple Silicon & Intel)** | [`.dmg` (`aarch64` / `x64`)](https://github.com/indeedSunil/folio-pdf/releases/latest) |
-| **Chromium Extension (MV3)** | [`folio-pdf-chromium-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Chrome, Brave, Edge) |
-| **Firefox Extension (MV3)** | [`folio-pdf-firefox-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Firefox 140+) |
+| **Chromium Extension (MV3)** | [`comfypdf-chromium-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Chrome, Brave, Edge) |
+| **Firefox Extension (MV3)** | [`comfypdf-firefox-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Firefox 140+) |
 
 ### Quick Linux AppImage Run
 ```bash
-chmod +x Folio*.AppImage
-./Folio*.AppImage
+chmod +x ComfyPDF*.AppImage
+./ComfyPDF*.AppImage
 # Optional desktop integration with AppImageLauncher:
-ail-cli integrate ./Folio*.AppImage
+ail-cli integrate ./ComfyPDF*.AppImage
 ```
 
 ---
@@ -105,8 +108,8 @@ Requires **Node.js 22+** and **Rust** (`rustup`, or inside `./.toolchain/`). On 
 - **Fedora:** `sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel`
 
 ```bash
-git clone https://github.com/indeedSunil/folio-pdf.git
-cd folio-pdf
+git clone https://github.com/indeedSunil/folio-pdf.git comfypdf
+cd comfypdf
 npm install
 npm run gen-sample
 

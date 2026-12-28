@@ -53,8 +53,17 @@ function encodeIcns(entries) {
 
 fs.mkdirSync(outDir, { recursive: true });
 
-// Rasterize the same folded F used on the welcome screen, without mobile assets.
-const source = path.resolve(__dirname, '../src/folio.svg');
+// Use the smiling page as the single source for every ComfyPDF icon.
+const mark = fs.readFileSync(path.resolve(__dirname, '../src/mark.svg'), 'utf8');
+const paths = mark.match(/<path\b[^>]*\/>/g);
+if (!paths?.length) throw new Error('Expected SVG paths in src/mark.svg');
+const source = path.resolve(__dirname, '../src/favicon.svg');
+fs.writeFileSync(source, `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="8" fill="#da4938"/>
+  <g transform="translate(3.2 3.2) scale(.8)" fill="#fff">
+    ${paths.join('\n    ')}
+  </g>
+</svg>\n`);
 const sizes = [16, 32, 48, 128, 256, 512];
 await run(['icon', source, '-o', outDir, ...sizes.flatMap((size) => ['-p', String(size)])]);
 const [png16, png32, png48, png128, png256, png512] = sizes.map((size) =>

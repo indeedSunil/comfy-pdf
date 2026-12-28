@@ -3,6 +3,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   clampZoom,
+  fitPageZoom,
   computeCenteredPageFocalScroll,
   computeFocalScroll,
   computeZoomPreviewTransform,
@@ -15,6 +16,16 @@ import {
 } from '../src/core/coords';
 
 describe('coords', () => {
+  it.each([[320, 612], [390, 595], [640, 842], [844, 612], [1024, 595]])(
+    'fits a %ipx viewport around a %ipt sheet without horizontal overflow',
+    (width, page) => {
+      const available = width - (width <= 640 ? 16 : 48);
+      const sheet = Math.round(page * fitPageZoom(width, page, width <= 640));
+      expect(sheet).toBeLessThanOrEqual(available);
+      expect(sheet).toBeGreaterThanOrEqual(available - 1);
+    }
+  );
+
   it('clamps zoom safely within bounds', () => {
     expect(clampZoom(0.05)).toBe(MIN_ZOOM);
     expect(clampZoom(12)).toBe(MAX_ZOOM);

@@ -92,7 +92,7 @@ interface ToolbarProps {
   onToggleSidebar: () => void;
   onJumpToPage: (pageNumber: number) => void;
   onZoomChange: (nextZoom: number) => void;
-  onFitWidth: () => void;
+  onFitWidth: (toggle: boolean) => void;
   onToolModeChange: (mode: ToolMode) => void;
   onHighlightColorChange: (hex: string) => void;
   onInkColorChange: (hex: string) => void;
@@ -277,7 +277,7 @@ export function Toolbar({
 
         <button
           type="button"
-          className="icon-btn"
+          className="icon-btn toolbar-open"
           onClick={onOpen}
           title="Open PDF in new tab (Ctrl+O)"
         >
@@ -310,6 +310,8 @@ export function Toolbar({
             <input
               aria-label="Current page"
               className="page-input"
+              inputMode="numeric"
+              enterKeyHint="go"
               value={pageInput}
               onChange={(e) => setPageInput(e.target.value)}
               onBlur={handlePageSubmit}
@@ -338,7 +340,7 @@ export function Toolbar({
             }
             onChange={(e) => {
               if (e.target.value === 'fit-width') {
-                onFitWidth();
+                onFitWidth(false);
               } else if (e.target.value !== 'custom') {
                 onZoomChange(Number.parseFloat(e.target.value));
               }
@@ -367,7 +369,7 @@ export function Toolbar({
           <button
             type="button"
             className={`icon-btn ${isFitWidth ? 'active' : ''}`}
-            onClick={onFitWidth}
+            onClick={() => onFitWidth(true)}
             title={isFitWidth ? 'Restore original zoom size' : 'Enlarge to fit page width'}
             aria-label={isFitWidth ? 'Restore original zoom' : 'Enlarge to fit width'}
           >
@@ -376,14 +378,14 @@ export function Toolbar({
         </div>
       ) : (
         <div className="toolbar-group">
-          <span className="badge">Folio PDF</span>
+          <span className="badge">ComfyPDF</span>
         </div>
       )}
 
       {/* Right: Tools, Undo/Redo & More Options menu */}
       <div className="toolbar-group toolbar-tools">
         {hasDocument && (
-          <>
+          <div className="tool-strip" role="group" aria-label="Annotation tools">
             <button
               type="button"
               className={`icon-btn ${toolMode === 'select' ? 'active' : ''}`}
@@ -1120,7 +1122,7 @@ export function Toolbar({
             >
               <Redo2 size={16} />
             </button>
-          </>
+          </div>
         )}
 
         {/* Quick Light / Dark theme toggle */}

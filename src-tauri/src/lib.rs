@@ -665,7 +665,7 @@ pub fn run() {
             _ => {}
         })
         .run(tauri::generate_context!())
-        .expect("error while running Folio PDF");
+        .expect("error while running ComfyPDF");
 }
 
 #[cfg(test)]

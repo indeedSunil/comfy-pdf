@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Folio PDF",
+  "productName": "ComfyPDF",
   "version": "0.1.0",
   "identifier": "io.github.indeedsunil.foliopdf",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Folio PDF",
+        "title": "ComfyPDF",
         "width": 1280,
         "height": 840,
         "minWidth": 800,

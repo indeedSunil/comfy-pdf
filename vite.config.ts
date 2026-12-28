@@ -10,7 +10,7 @@ const pdfjsAssetDirs = ['cmaps', 'standard_fonts'] as const;
 
 function pdfjsAssetsPlugin(): Plugin {
   return {
-    name: 'folio-pdfjs-assets',
+    name: 'comfypdf-pdfjs-assets',
     transformIndexHtml(html, ctx) {
       // Vite's development-only React refresh preamble is an inline script.
       return ctx.server ? html.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") : html;

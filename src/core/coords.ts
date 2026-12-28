@@ -68,6 +68,17 @@ export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 }
 
+// Keep the horizontal gutter in sync with the stage at every zoom.
+export function stageGutter(compact: boolean): number {
+  return compact ? 8 : 24;
+}
+
+export function fitPageZoom(viewportWidth: number, pageWidthPt: number, compact: boolean): number {
+  const available = viewportWidth - 2 * stageGutter(compact);
+  // Round down so the rasterized sheet never introduces a horizontal scrollbar.
+  return clampZoom(Math.floor((available / pageWidthPt) * 1000) / 1000);
+}
+
 /**
  * Computes scroll offsets needed to keep the PDF coordinate currently under (cursorX, cursorY)
  * anchored at the exact same viewport pixel after changing zoom from oldZoom -> newZoom.
