@@ -40,6 +40,24 @@ class MemoryStorage {
 }
 
 describe('preferences persistence & validation', () => {
+  it('keeps autosave off on first use and when upgrading the old default', () => {
+    const store = new MemoryStorage();
+    expect(loadPreferences(null).autosaveEnabled).toBe(false);
+    expect(loadPreferences(store).autosaveEnabled).toBe(false);
+    store.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ autosaveEnabled: true, theme: 'light' }));
+    expect(loadPreferences(store)).toMatchObject({ autosaveEnabled: false, theme: 'light' });
+    store.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ autosaveOptIn: 'true' }));
+    expect(loadPreferences(store).autosaveEnabled).toBe(false);
+  });
+
+  it('remembers explicit autosave opt-in and opt-out', () => {
+    const store = new MemoryStorage();
+    savePreferences({ ...getDefaultPreferences(), autosaveEnabled: true }, store);
+    expect(loadPreferences(store).autosaveEnabled).toBe(true);
+    savePreferences({ ...loadPreferences(store), autosaveEnabled: false }, store);
+    expect(loadPreferences(store).autosaveEnabled).toBe(false);
+  });
+
   it('offers the default text size in the font size menus', () => {
     expect(TEXT_FONT_SIZES).toContain(getDefaultDocumentSettings().textStyle.fontSize);
   });

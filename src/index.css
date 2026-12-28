@@ -2486,6 +2486,14 @@ button.primary:focus-visible,
   text-align: left;
 }
 
+.install-help {
+  max-width: 206px;
+  margin: 4px 8px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  white-space: normal;
+}
+
 .report-popover {
   min-width: 226px;
 }

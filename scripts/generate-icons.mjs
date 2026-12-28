@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { run } from '@tauri-apps/cli';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -65,7 +65,10 @@ fs.writeFileSync(source, `<svg xmlns="http://www.w3.org/2000/svg" width="512" he
   </g>
 </svg>\n`);
 const sizes = [16, 32, 48, 128, 256, 512];
-await run(['icon', source, '-o', outDir, ...sizes.flatMap((size) => ['-p', String(size)])]);
+const run = args => execFileSync(process.execPath, [
+  path.resolve(__dirname, '../node_modules/@tauri-apps/cli/tauri.js'), ...args,
+], { stdio: 'inherit' });
+run(['icon', source, '-o', outDir, ...sizes.flatMap((size) => ['-p', String(size)])]);
 const [png16, png32, png48, png128, png256, png512] = sizes.map((size) =>
   fs.readFileSync(path.join(outDir, `${size}x${size}.png`))
 );
@@ -88,3 +91,20 @@ fs.writeFileSync(path.join(outDir, 'icon.ico'), ico);
 fs.writeFileSync(path.join(outDir, 'icon.icns'), icns);
 
 console.log('Generated Tauri & extension icons in', outDir);
+
+// Full-bleed backgrounds for OS masks and Apple home screens.
+const pwaDir = path.resolve(__dirname, '../public/pwa');
+fs.mkdirSync(pwaDir, { recursive: true });
+run(['icon', source, '-o', pwaDir, '-p', '192']);
+const maskable = path.join(pwaDir, 'maskable.svg');
+const tile = fs.readFileSync(source, 'utf8')
+  .replace('rx="8"', 'rx="0"')
+  .replace('translate(3.2 3.2) scale(.8)', 'translate(5.6 5.6) scale(.65)');
+fs.writeFileSync(maskable, tile);
+try {
+  run(['icon', maskable, '-o', pwaDir, '-p', '180', '-p', '512']);
+  fs.renameSync(path.join(pwaDir, '512x512.png'), path.join(pwaDir, 'maskable-512.png'));
+  fs.writeFileSync(path.join(pwaDir, '512x512.png'), png512);
+} finally {
+  fs.unlinkSync(maskable);
+}

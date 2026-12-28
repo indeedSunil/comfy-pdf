@@ -40,7 +40,7 @@ const steps = [
   {
     target: 'options',
     title: 'Check how edits are saved',
-    description: 'Open More to check save status and autosave. Choose Save As to keep a copy. You can also move the dock or replay this tour here.',
+    description: 'Autosave starts off. Use Save or Save As to keep your edits. Open More to enable autosave for writable files or move the dock.',
   },
 ];
 

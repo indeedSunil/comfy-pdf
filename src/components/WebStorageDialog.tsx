@@ -41,19 +41,18 @@ export function WebStorageDialog({ isRequesting, onAllow, onDecline }: WebStorag
             <HardDriveDownload size={18} />
           </span>
           <h2 id="web-storage-title" className="confirm-dialog-title">
-            Enable Persistent Browser Autosave?
+            Enable browser storage?
           </h2>
         </div>
 
         <p className="confirm-dialog-body">
-          Do you want ComfyPDF to autosave your annotated PDFs in this browser&apos;s local
-          persistent storage (IndexedDB) so your work survives refreshes and restarts? Your files
-          never leave your device.
+          Save PDFs in this browser and reopen them from the welcome screen.
+          Your files stay on this device. You can control autosave separately in More (…).
         </p>
         <p className="confirm-dialog-body subtle">
           {isRequesting
             ? 'Requesting persistent storage permission from your browser…'
-            : 'If you allow, your browser may ask for persistent storage permission so it will not evict saved PDFs. You can change or clear this anytime from the ⋮ menu.'}
+            : 'Your browser may ask for permission to keep saved PDFs. You can clear them from More (…).'}
         </p>
 
         <div className="confirm-dialog-actions">
@@ -63,7 +62,7 @@ export function WebStorageDialog({ isRequesting, onAllow, onDecline }: WebStorag
             disabled={isRequesting}
             onClick={onDecline}
           >
-            No, Session-Only
+            Cancel
           </button>
           <button
             type="button"
@@ -72,7 +71,7 @@ export function WebStorageDialog({ isRequesting, onAllow, onDecline }: WebStorag
             autoFocus
             onClick={onAllow}
           >
-            {isRequesting ? 'Requesting…' : 'Yes, Enable & Request Permission'}
+            {isRequesting ? 'Requesting…' : 'Enable storage'}
           </button>
         </div>
       </div>

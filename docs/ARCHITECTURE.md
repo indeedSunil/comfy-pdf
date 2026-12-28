@@ -69,10 +69,16 @@ Notes, ink drawings, shapes, text boxes, and images placed in the left/right gra
 2. `Save & Exit` awaits any in-flight save or runs atomic `savePdfInPlace` / `savePdfAs` for all dirty tabs; if any save fails or is canceled, the dialog closes, focuses the failing tab, and keeps the window open.
 3. In standard browser tabs, `window.beforeunload` guards against accidental page close whenever any tab has unsaved edits.
 
+## Offline web app
+
+The production web app registers a service worker relative to its deployment directory. The build computes a cache revision from the worker and the static files, including the sample PDF. The worker serves only these assets and the app entry point. User files and arbitrary requests are never added to the cache. Updates activate after open editors close. The extension packages omit the web worker for installation, the PWA icons and the web app manifest.
+
 ## Undo / Redo & Autosave Flow
 
+Autosave defaults to off. The preferences store records `autosaveOptIn` separately from browser storage consent. Older builds wrote `autosaveEnabled: true` on startup without an explicit choice, so that field is ignored. Both On and Off are remembered after the upgrade.
+
 1. Every annotation mutation (add highlight, add ink stroke, erase stroke/highlight) pushes a snapshot `{ annotations, deletedKeys }` onto the undo stack and marks `saveStatus = 'dirty'`.
-2. If `autosaveEnabled === true` and a writable target exists (`filePath` in Electron or `FileSystemFileHandle` in browser):
+2. If `autosaveEnabled === true` and a writable target exists (a Tauri path, a browser file handle or an enabled IndexedDB target):
    - A 1500 ms debounce timer starts.
    - If the user is actively holding down the pointer (`isDrawingRef.current === true`), the timer defers until `pointerup`.
    - On fire, `writeAnnotationsOffThread` serializes into a fresh `Uint8Array` inside `pdfSerializer.worker.ts` (keeping UI scrolling/drawing at 60 fps), `fileAdapter.savePdfInPlace` performs raw-binary atomic `temp -> fsync -> rename`, updates `mtimeMs`, and sets `saveStatus = 'saved'`.

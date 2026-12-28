@@ -76,10 +76,15 @@ for (const target of targets) {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.cpSync(distDir, outDir, { recursive: true });
 
+  // The extension has its own manifest and background worker.
+  for (const name of ['sw.js', 'manifest.webmanifest', 'pwa']) {
+    fs.rmSync(path.join(outDir, name), { recursive: true, force: true });
+  }
+
   // Strip inline CSP meta tag so MV3 manifest.json extension_pages CSP governs cleanly
   const indexPath = path.join(outDir, 'index.html');
   const html = fs.readFileSync(indexPath, 'utf8');
-  const cleanedHtml = html.replace(
+  const cleanedHtml = html.replace(/<link rel="(?:manifest|apple-touch-icon)"[^>]*>\s*/gi, '').replace(
     /<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>\s*/i,
     ''
   );

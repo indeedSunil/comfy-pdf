@@ -163,7 +163,6 @@ export default function App() {
   const [webStorageRequesting, setWebStorageRequesting] = useState(false);
   const webStorageConsentRef = useRef(webStorageConsent);
   webStorageConsentRef.current = webStorageConsent;
-  const webStoragePromptShownRef = useRef(false);
   const [loadingState, setLoadingState] = useState<LoadingProgressState | null>(null);
   const [hostDragHover, setHostDragHover] = useState(false);
   const [windowDragHover, setWindowDragHover] = useState(false);
@@ -198,6 +197,9 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      'content', getComputedStyle(document.documentElement).getPropertyValue('--bg-app').trim()
+    );
   }, [theme]);
 
   useEffect(() => {
@@ -759,19 +761,9 @@ export default function App() {
         saveStatus: 'dirty',
         editVersion: prev.editVersion + 1,
       }));
-      if (
-        isWebRuntime &&
-        !tab.docHandle.fsHandle &&
-        tab.docHandle.storageBackend !== 'browser-idb' &&
-        webStorageConsentRef.current === 'unset' &&
-        !webStoragePromptShownRef.current
-      ) {
-        webStoragePromptShownRef.current = true;
-        setWebStoragePromptOpen(true);
-      }
       scheduleTabAutosave(tabId);
     },
-    [commitTabState, isWebRuntime, scheduleTabAutosave]
+    [commitTabState, scheduleTabAutosave]
   );
 
   const handleAddHighlights = useCallback(
@@ -1257,7 +1249,7 @@ export default function App() {
       webStorageConsentRef.current = 'granted';
       setWebStoragePromptOpen(false);
 
-      // Upgrade any open browser tabs without a local FileSystemFileHandle to IndexedDB autosave
+      // Upgrade any open browser tabs without a local FileSystemFileHandle to manual or opt-in automatic saves in IndexedDB
       for (const [id, tab] of tabsRef.current.entries()) {
         if (!tab.docHandle.fsHandle && tab.docHandle.storageBackend !== 'browser-idb') {
           const storageId = tab.docHandle.storageId ?? `web-${crypto.randomUUID()}`;
@@ -2337,9 +2329,7 @@ export default function App() {
                         ? webStoragePersisted
                           ? 'Persistent: Active'
                           : 'IndexedDB: On'
-                        : webStorageConsent === 'denied'
-                          ? 'Session-Only'
-                          : 'Enable Autosave'}
+                        : 'Enable storage'}
                     </button>
                   </div>
                   {savedWebPdfs.length > 0 && (

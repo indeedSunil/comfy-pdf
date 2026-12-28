@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,22 @@ import react from '@vitejs/plugin-react';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pdfjsRoot = path.resolve(__dirname, 'node_modules/pdfjs-dist');
 const pdfjsAssetDirs = ['cmaps', 'standard_fonts'] as const;
+
+function writeServiceWorker() {
+  const out = path.resolve(__dirname, 'dist');
+  const template = fs.readFileSync(path.resolve(__dirname, 'scripts/service-worker.js'), 'utf8');
+  const files = fs.readdirSync(out, { recursive: true, encoding: 'utf8' })
+    .filter(file => fs.statSync(path.join(out, file)).isFile())
+    .map(file => file.split(path.sep).join('/'))
+    .filter(file => /^(index\.html$|manifest\.webmanifest$|samples\/welcome\.pdf$|assets\/|fonts\/|pwa\/|pdfjs\/)/.test(file))
+    .sort();
+  const hash = createHash('sha256').update(template);
+  for (const file of files) hash.update(file).update(fs.readFileSync(path.join(out, file)));
+  const worker = template
+    .replace('__REVISION__', hash.digest('hex').slice(0, 20))
+    .replace('__STATIC_FILES__', JSON.stringify(files));
+  fs.writeFileSync(path.join(out, 'sw.js'), worker);
+}
 
 function pdfjsAssetsPlugin(): Plugin {
   return {
@@ -40,7 +57,7 @@ function pdfjsAssetsPlugin(): Plugin {
         fs.createReadStream(fullPath).pipe(res);
       });
     },
-    closeBundle() {
+    writeBundle() {
       fs.mkdirSync(path.resolve(__dirname, 'dist/samples'), { recursive: true });
       fs.copyFileSync(path.resolve(__dirname, 'samples/welcome.pdf'), path.resolve(__dirname, 'dist/samples/welcome.pdf'));
       const distPdfjs = path.resolve(__dirname, 'dist/pdfjs');
@@ -51,6 +68,7 @@ function pdfjsAssetsPlugin(): Plugin {
           fs.cpSync(src, dst, { recursive: true, force: true });
         }
       }
+      writeServiceWorker();
     },
   };
 }

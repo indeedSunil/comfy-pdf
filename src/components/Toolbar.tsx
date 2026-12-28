@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import reportLinks from '../bug-report.json';
 import { openBugReport } from '../core/fileAdapter';
+import { InstallApp } from './InstallApp';
 import { FontControls } from './FontControls';
 import { clampZoom } from '../core/coords';
 import {
@@ -134,7 +135,7 @@ function formatSaveStatusText(
     case 'error':
       return 'Save failed';
     default:
-      return isBrowserIdb ? 'Ready (browser autosave)' : 'Ready (in-place)';
+      return isBrowserIdb ? 'Ready (browser storage)' : 'Ready (in-place)';
   }
 }
 
@@ -1209,10 +1210,13 @@ export function Toolbar({
                       <button
                         type="button"
                         className={`menu-toggle-pill ${autosaveEnabled && canSaveInPlace ? 'on' : ''}`}
+                        aria-label="Autosave"
+                        aria-pressed={canSaveInPlace && autosaveEnabled}
                         disabled={!canSaveInPlace}
+                        title={!canSaveInPlace && isWebRuntime ? 'Enable browser storage to use autosave' : undefined}
                         onClick={onToggleAutosave}
                       >
-                        {canSaveInPlace ? (autosaveEnabled ? 'On' : 'Off') : 'N/A'}
+                        {canSaveInPlace && autosaveEnabled ? 'On' : 'Off'}
                       </button>
                     </div>
 
@@ -1245,6 +1249,7 @@ export function Toolbar({
                   <Compass size={16} />
                   Start tour
                 </button>
+                <InstallApp />
               </div>
 
               <div className="flyout-section">

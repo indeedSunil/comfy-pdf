@@ -39,7 +39,7 @@ git push -u origin master
 
 ## 2. Host the Web Version
 
-The web build is a static site (`dist/`) that runs **100% client-side** in the browser with zero backend required. On a user's first edit, ComfyPDF prompts them to opt into local persistent autosave (`IndexedDB` + `navigator.storage.persist()`).
+The web build is a static site (`dist/`) that runs **100% client-side** in the browser with zero backend required. Serve the complete build over HTTPS, including `manifest.webmanifest`, `pwa/`, and `sw.js`. Serve the worker as JavaScript and allow it to revalidate. The manifest and worker use relative paths so a repository subfolder is supported. Keep the web app at a stable URL to preserve local preferences. Autosave defaults to off. Browser storage is a separate opt-in under More.
 
 ### Option A: GitHub Pages (Recommended — Free & Automated)
 1. Push your repo to GitHub (`.github/workflows/pages.yml` is already included).

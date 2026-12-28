@@ -247,7 +247,7 @@ export function getDefaultPreferences(): UserPreferences {
     textStyle: docDefaults.textStyle,
     shapeStyle: docDefaults.shapeStyle,
     noteColor: docDefaults.noteColor,
-    autosaveEnabled: true,
+    autosaveEnabled: false,
     toolbarPosition: 'top',
     theme: 'dark',
     sideMarginsExpanded: docDefaults.sideMarginsExpanded,
@@ -318,10 +318,8 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       sidebarTab: defaults.sidebarTab,
     });
 
-    const autosaveEnabled =
-      typeof parsed.autosaveEnabled === 'boolean'
-        ? parsed.autosaveEnabled
-        : defaults.autosaveEnabled;
+    // Older builds persisted autosaveEnabled: true even without a user choice.
+    const autosaveEnabled = parsed.autosaveOptIn === true;
     const toolbarPosition: ToolbarPosition =
       parsed.toolbarPosition === 'bottom' || parsed.toolbarPosition === 'top'
         ? parsed.toolbarPosition
@@ -371,7 +369,8 @@ export function savePreferences(
   if (!store) return;
 
   try {
-    store.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(prefs));
+    const { autosaveEnabled, ...other } = prefs;
+    store.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify({ ...other, autosaveOptIn: autosaveEnabled }));
   } catch {
     // Ignore quota or disabled-storage errors
   }

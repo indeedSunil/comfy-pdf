@@ -12,7 +12,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 [![Desktop: Tauri v2](https://img.shields.io/badge/desktop-Tauri%20v2-24C8DB.svg)](https://tauri.app/)
 [![Extensions: MV3](https://img.shields.io/badge/extensions-Chrome%20%7C%20Firefox%20MV3-8b5cf6.svg)](https://github.com/indeedSunil/comfy-pdf/releases/latest)
 
-[Open ComfyPDF](https://comfypdf.indeedsunil.dev/) · [Download](https://github.com/indeedSunil/comfy-pdf/releases/latest) · [Report a bug](#report-a-bug)
+[Open ComfyPDF](https://comfypdf.indeedsunil.dev/) · [Install the web app](#install-the-web-app) · [Download](https://github.com/indeedSunil/comfy-pdf/releases/latest) · [Report a bug](#report-a-bug)
 
 <a href="docs/screenshots/hero-dark.png"><img src="docs/screenshots/hero-dark.png" alt="ComfyPDF in dark mode with a highlighted passage and a handwritten-style sticky note on a mountain field journal" width="960" /></a>
 
@@ -52,16 +52,25 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 - **Spoiler Cover overlays** — Floating study boxes and full-width reading curtains to hide answers during active recall. Move, 8-edge resize, lock, toggle click-through, pick custom colors and opacity, duplicate, and hide/restore globally (`Ctrl + Alt + H` / `Ctrl + Alt + U`) without modifying the PDF.
 
 ### Saving, Privacy & Offline First
-- **Atomic in-place saving (Desktop)** — Overwrites the original PDF safely (`temp -> fsync -> rename`) with 1.5s debounced autosave (deferred while actively drawing), external modification conflict detection, and unsaved-change exit prompts. Zero `document (1).pdf` duplicates.
+
+**Autosave starts off on every platform.** Use Save or Save As to keep your edits. To opt in for writable files, choose **More (…) → Autosave**. ComfyPDF remembers both On and Off in the current app or browser profile. After upgrading from v0.2.x, turn it on again if desired.
+
+- **Atomic in-place saving (Desktop)** — Overwrites the original PDF safely (`temp -> fsync -> rename`) with optional 1.5s debounced autosave (deferred while actively drawing), external modification conflict detection, and unsaved-change exit prompts. Zero `document (1).pdf` duplicates.
 - **Idempotent PDF standard output** — Writes real ISO 32000 `/Annots` + `/AP` appearance streams using `ef-` deduplication so repeated saves never duplicate annotations or break existing links and forms.
-- **Opt-in persistent browser storage (Web & Extensions)** — Asks permission on your first edit before saving annotated PDFs locally via `IndexedDB` + `navigator.storage.persist()`, with a built-in saved-PDF manager and clear button. Also supports Chromium File System Access in-place saving and `?src=` PDF URL opening from the extension context menu.
+- **Opt-in persistent browser storage (Web & Extensions)** — Use **More (…) → Browser Storage → Enable** to save local copies and reopen them from the welcome screen. This does not turn on autosave. The offline editor cache excludes your documents. Also supports Chromium File System Access in-place saving and `?src=` PDF URL opening from the extension context menu.
 - **100% local, zero telemetry** — Your PDFs never leave your device.
 
 ---
 
-## On your phone
+## Install the web app
 
-Open the [web app](https://comfypdf.indeedsunil.dev/) and choose a PDF. Pages fit the screen as you rotate your phone. Swipe the tools sideways to reach more options.
+Open [ComfyPDF](https://comfypdf.indeedsunil.dev/) online once and let the editor finish downloading. After that you can launch it offline, open local PDFs and annotate them.
+
+- **Desktop and Android** — Choose **More (…) → Install ComfyPDF** in a supporting browser such as Chrome or Edge.
+- **iPhone and iPad** — In Safari, choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown.
+- **Mac Safari** — Choose **File → Add to Dock**.
+
+On a phone, swipe the toolbar sideways for more tools. Pages fit the screen as you rotate the device.
 
 <p align="center">
   <a href="docs/screenshots/mobile.png"><img src="docs/screenshots/mobile.png" alt="ComfyPDF on two phone-sized screens showing the welcome page and an open sticky note" width="680" /></a>
