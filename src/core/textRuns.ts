@@ -1,4 +1,4 @@
-import type { TextAnnotation, TextRun, TextStyleConfig } from '../types/annotations';
+import { isFontFamily, isFontSize, type TextAnnotation, type TextRun, type TextStyleConfig } from '../types/annotations';
 
 export function textStyle({ fontFamily, fontSize, color, bold, italic, underline }: TextStyleConfig): TextStyleConfig {
   return { fontFamily, fontSize, color, bold, italic, underline };
@@ -18,8 +18,7 @@ export function readTextRuns(text: string, value: unknown): TextRun[] | undefine
     const end = run?.end;
     if (!Number.isInteger(end) || end <= start || end > text.length ||
         (end < text.length && /[\uDC00-\uDFFF]/.test(text[end])) ||
-        !style || !['sans', 'serif', 'mono'].includes(style.fontFamily) ||
-        !Number.isFinite(style.fontSize) || style.fontSize < 8 || style.fontSize > 72 ||
+        !style || !isFontFamily(style.fontFamily) || !isFontSize(style.fontSize) ||
         typeof style.color !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(style.color) ||
         ![style.bold, style.italic, style.underline].every(v => typeof v === 'boolean')) return;
     runs.push({ end, style: textStyle(style) });

@@ -327,3 +327,25 @@ describe('PDF metadata & outline extraction helpers', () => {
     expect(hasPotentialEditableAnnotations(annotatedBytes)).toBe(true);
   });
 });
+
+it('keeps independent custom font defaults per document and validates both editors', () => {
+  const store = new MemoryStorage();
+  const defaults = getDefaultDocumentSettings();
+  saveDocumentSettings('notes', {
+    ...defaults,
+    textStyle: { ...defaults.textStyle, fontFamily: 'dm-sans', fontSize: 81.25 },
+    noteFont: { fontFamily: 'caveat', fontSize: 14.5 },
+  }, store);
+  expect(loadDocumentSettings('notes', store)).toMatchObject({
+    textStyle: { fontFamily: 'dm-sans', fontSize: 81.25 },
+    noteFont: { fontFamily: 'caveat', fontSize: 14.5 },
+  });
+  store.setItem(DOCUMENT_SETTINGS_STORAGE_KEY, JSON.stringify({
+    bad: { textStyle: { fontFamily: 'toString', fontSize: 0 }, noteFont: { fontFamily: 'url(x)', fontSize: 145 } },
+    old: { noteColor: '#FFEF22' },
+  }));
+  expect(loadDocumentSettings('bad', store)).toMatchObject({
+    textStyle: defaults.textStyle, noteFont: defaults.noteFont,
+  });
+  expect(loadDocumentSettings('old', store)?.noteFont).toEqual(defaults.noteFont);
+});

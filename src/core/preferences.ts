@@ -5,7 +5,10 @@ import {
   type EraserMode,
   type ShapeKind,
   type ShapeStyleConfig,
-  type TextFontFamily,
+  DEFAULT_NOTE_FONT,
+  isFontFamily,
+  isFontSize,
+  type FontSettings,
   type TextStyleConfig,
   type ThemeMode,
   type ToolbarPosition,
@@ -54,6 +57,7 @@ export interface DocumentSettings {
   textStyle: TextStyleConfig;
   shapeStyle: ShapeStyleConfig;
   noteColor: string;
+  noteFont: FontSettings;
   updatedAt?: number;
 }
 
@@ -66,7 +70,6 @@ const VALID_TOOLS = new Set<ToolMode>([
   'note',
   'eraser',
 ]);
-const VALID_FONTS = new Set<TextFontFamily>(['sans', 'serif', 'mono']);
 const VALID_SHAPES = new Set<ShapeKind>(['rect', 'circle', 'line']);
 
 function isHexColor(val: unknown): val is string {
@@ -98,6 +101,7 @@ export function getDefaultDocumentSettings(): DocumentSettings {
       strokeWidth: 2.5,
     },
     noteColor: NOTE_COLORS[0].hex,
+    noteFont: { ...DEFAULT_NOTE_FONT },
   };
 }
 
@@ -141,16 +145,8 @@ function sanitizeDocumentFields(
       ? (parsed.textStyle as Record<string, unknown>)
       : {};
   const textStyle: TextStyleConfig = {
-    fontFamily: VALID_FONTS.has(rawText.fontFamily as TextFontFamily)
-      ? (rawText.fontFamily as TextFontFamily)
-      : defaults.textStyle.fontFamily,
-    fontSize:
-      typeof rawText.fontSize === 'number' &&
-      Number.isFinite(rawText.fontSize) &&
-      rawText.fontSize >= 8 &&
-      rawText.fontSize <= 72
-        ? rawText.fontSize
-        : defaults.textStyle.fontSize,
+    fontFamily: isFontFamily(rawText.fontFamily) ? rawText.fontFamily : defaults.textStyle.fontFamily,
+    fontSize: isFontSize(rawText.fontSize) ? rawText.fontSize : defaults.textStyle.fontSize,
     color: isHexColor(rawText.color) ? rawText.color : defaults.textStyle.color,
     bold: typeof rawText.bold === 'boolean' ? rawText.bold : defaults.textStyle.bold,
     italic: typeof rawText.italic === 'boolean' ? rawText.italic : defaults.textStyle.italic,
@@ -187,6 +183,12 @@ function sanitizeDocumentFields(
     strokeWidth: shapeKind === 'line' && shapeStrokeWidth === 0 ? 2.5 : shapeStrokeWidth,
   };
 
+  const rawNote = parsed.noteFont && typeof parsed.noteFont === 'object'
+    ? parsed.noteFont as Record<string, unknown> : {};
+  const noteFont = {
+    fontFamily: isFontFamily(rawNote.fontFamily) ? rawNote.fontFamily : defaults.noteFont.fontFamily,
+    fontSize: isFontSize(rawNote.fontSize) ? rawNote.fontSize : defaults.noteFont.fontSize,
+  };
   const noteColor = isHexColor(parsed.noteColor) ? parsed.noteColor : defaults.noteColor;
   const sideMarginsExpanded =
     typeof parsed.sideMarginsExpanded === 'boolean'
@@ -211,6 +213,7 @@ function sanitizeDocumentFields(
     textStyle,
     shapeStyle,
     noteColor,
+    noteFont,
   };
 
   if (typeof parsed.zoom === 'number' && Number.isFinite(parsed.zoom)) {
@@ -309,6 +312,7 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       textStyle: defaults.textStyle,
       shapeStyle: defaults.shapeStyle,
       noteColor: defaults.noteColor,
+      noteFont: DEFAULT_NOTE_FONT,
       sideMarginsExpanded: defaults.sideMarginsExpanded,
       sidebarOpen: defaults.sidebarOpen,
       sidebarTab: defaults.sidebarTab,

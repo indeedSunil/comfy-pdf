@@ -30,6 +30,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { FontControls } from './FontControls';
 import { clampZoom } from '../core/coords';
 import {
   ERASER_SIZES,
@@ -37,11 +38,10 @@ import {
   INK_COLORS,
   INK_WIDTHS,
   NOTE_COLORS,
-  TEXT_FONT_SIZES,
   type EraserMode,
   type SaveStatus,
   type ShapeStyleConfig,
-  type TextFontFamily,
+  type FontSettings,
   type TextStyleConfig,
   type ThemeMode,
   type ToolbarPosition,
@@ -76,6 +76,7 @@ interface ToolbarProps {
   textStyle: TextStyleConfig;
   shapeStyle: ShapeStyleConfig;
   noteColor: string;
+  noteFont: FontSettings;
   canUndo: boolean;
   canRedo: boolean;
   spoilerCount: number;
@@ -101,6 +102,7 @@ interface ToolbarProps {
   onTextStyleChange: (patch: Partial<TextStyleConfig>) => void;
   onShapeStyleChange: (patch: Partial<ShapeStyleConfig>) => void;
   onNoteColorChange: (hex: string) => void;
+  onNoteFontChange: (patch: Partial<FontSettings>) => void;
   onInsertImage: () => void;
   onNewSpoilerCover: (curtain?: boolean) => void;
   onToggleSpoilersVisible: () => void;
@@ -162,6 +164,7 @@ export function Toolbar({
   textStyle,
   shapeStyle,
   noteColor,
+  noteFont,
   canUndo,
   canRedo,
   spoilerCount,
@@ -187,6 +190,7 @@ export function Toolbar({
   onTextStyleChange,
   onShapeStyleChange,
   onNoteColorChange,
+  onNoteFontChange,
   onInsertImage,
   onNewSpoilerCover,
   onToggleSpoilersVisible,
@@ -570,42 +574,16 @@ export function Toolbar({
                   <div className="flyout-section">
                     <div className="flyout-label">Font &amp; Size</div>
                     <div className="text-flyout-controls">
-                      <select
-                        aria-label="Default text font"
-                        className="fmt-select"
-                        value={textStyle.fontFamily}
-                        onChange={(e) => {
-                          onTextStyleChange({
-                            fontFamily: e.target.value as TextFontFamily,
-                          });
+                      <FontControls
+                        familyLabel="Default text font"
+                        sizeLabel="Default text size"
+                        family={textStyle.fontFamily}
+                        size={textStyle.fontSize}
+                        onChange={patch => {
+                          onTextStyleChange(patch);
                           onToolModeChange('text');
                         }}
-                      >
-                        <option value="sans">Sans</option>
-                        <option value="serif">Serif</option>
-                        <option value="mono">Mono</option>
-                      </select>
-
-                      <select
-                        aria-label="Default text size"
-                        className="fmt-select"
-                        value={textStyle.fontSize}
-                        onChange={(e) => {
-                          onTextStyleChange({
-                            fontSize: Number.parseFloat(e.target.value),
-                          });
-                          onToolModeChange('text');
-                        }}
-                      >
-                        {!TEXT_FONT_SIZES.includes(textStyle.fontSize) && (
-                          <option value={textStyle.fontSize}>{textStyle.fontSize}pt</option>
-                        )}
-                        {TEXT_FONT_SIZES.map((sz) => (
-                          <option key={sz} value={sz}>
-                            {sz}pt
-                          </option>
-                        ))}
-                      </select>
+                      />
 
                       <button
                         type="button"
@@ -876,8 +854,8 @@ export function Toolbar({
               <button
                 type="button"
                 className="icon-btn flyout-trigger"
-                aria-label="Choose sticky note color"
-                title="Sticky note color"
+                aria-label="Sticky note font and color options"
+                title="Sticky note style"
                 onClick={() => setOpenFlyout((prev) => (prev === 'note' ? null : 'note'))}
               >
                 <ChevronDown size={13} />
@@ -885,6 +863,19 @@ export function Toolbar({
 
               {openFlyout === 'note' && (
                 <div className="toolbar-flyout">
+                  <div className="flyout-section">
+                    <div className="flyout-label">Font &amp; Size</div>
+                    <FontControls
+                      familyLabel="Default note font"
+                      sizeLabel="Default note size"
+                      family={noteFont.fontFamily}
+                      size={noteFont.fontSize}
+                      onChange={patch => {
+                        onNoteFontChange(patch);
+                        onToolModeChange('note');
+                      }}
+                    />
+                  </div>
                   <div className="flyout-label">Sticky note color</div>
                   <div className="popover-swatches">
                     {NOTE_COLORS.map((swatch) => (

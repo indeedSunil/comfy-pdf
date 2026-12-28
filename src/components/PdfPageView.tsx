@@ -54,6 +54,7 @@ import type {
   ShapeStyleConfig,
   TextAnnotation,
   TextStyleConfig,
+  FontSettings,
   ThemeMode,
   ToolMode,
 } from '../types/annotations';
@@ -159,6 +160,7 @@ interface PdfPageViewProps {
   textStyle: TextStyleConfig;
   shapeStyle: ShapeStyleConfig;
   noteColor: string;
+  noteFont: FontSettings;
   annotations: Annotation[];
   selectedHighlightId: string | null;
   selectedTextId: string | null;
@@ -216,6 +218,7 @@ export const PdfPageView = memo(function PdfPageView({
   textStyle,
   shapeStyle,
   noteColor,
+  noteFont,
   annotations,
   selectedHighlightId,
   selectedTextId,
@@ -1005,6 +1008,7 @@ export const PdfPageView = memo(function PdfPageView({
         x: pdfPt.x,
         y: pdfPt.y,
         color: noteColor,
+        ...noteFont,
         text: '',
         createdByApp: true,
       });

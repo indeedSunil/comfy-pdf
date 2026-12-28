@@ -5,9 +5,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { GripVertical, MessageSquareText, Trash2, X } from 'lucide-react';
+import { FontControls } from './FontControls';
 import { useAnnotationPopover } from './useAnnotationPopover';
 import { pdfToScreen } from '../core/coords';
-import { NOTE_COLORS, type NoteAnnotation } from '../types/annotations';
+import { DEFAULT_NOTE_FONT, NOTE_COLORS, TEXT_FONT_STACKS, type NoteAnnotation } from '../types/annotations';
 
 interface StickyNotePinProps {
   annot: NoteAnnotation;
@@ -38,6 +39,8 @@ export function StickyNotePin({
   onDelete,
   onDrawingStateChange,
 }: StickyNotePinProps) {
+  const fontFamily = annot.fontFamily ?? DEFAULT_NOTE_FONT.fontFamily;
+  const fontSize = annot.fontSize ?? DEFAULT_NOTE_FONT.fontSize;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [dragOffsetPx, setDragOffsetPx] = useState<{ dx: number; dy: number } | null>(null);
   const dragStartRef = useRef<{
@@ -196,8 +199,17 @@ export function StickyNotePin({
             </div>
           </div>
 
+          <FontControls
+            familyLabel="Note font family"
+            sizeLabel="Note font size"
+            family={fontFamily}
+            size={fontSize}
+            onChange={patch => onUpdate(annot.id, patch)}
+            focusEditor={() => textareaRef.current?.focus({ preventScroll: true })}
+          />
           <textarea
             ref={textareaRef}
+            style={{ fontFamily: TEXT_FONT_STACKS[fontFamily], fontSize: `${fontSize}pt` }}
             className="sticky-note-textarea"
             aria-label="Note text"
             placeholder="Write a sticky note…"

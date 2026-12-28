@@ -84,6 +84,7 @@ import {
   type ShapeStyleConfig,
   type TextAnnotation,
   type TextStyleConfig,
+  type FontSettings,
   type ThemeMode,
   type ToolbarPosition,
   type ToolMode,
@@ -1786,6 +1787,13 @@ export default function App() {
     [updateActiveTabSettings]
   );
 
+  const handleNoteFontChange = useCallback(
+    (patch: Partial<FontSettings>) => {
+      updateActiveTabSettings(prev => ({ ...prev, noteFont: { ...prev.noteFont, ...patch } }));
+    },
+    [updateActiveTabSettings]
+  );
+
   const handleNoteColorChange = useCallback(
     (color: string) => {
       updateActiveTabSettings((prev) => ({ ...prev, noteColor: color }));
@@ -1907,7 +1915,7 @@ export default function App() {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const saveFromText = mod && key === 's' && e.target instanceof HTMLElement &&
-        e.target.closest('.text-annot-box');
+        e.target.closest('.text-annot-box, .sticky-note-card');
       if (isEditableTarget(e.target) && !saveFromText) return;
 
       if (!mod && !e.altKey) {
@@ -2107,6 +2115,7 @@ export default function App() {
           textStyle={activeDocSettings.textStyle}
           shapeStyle={activeDocSettings.shapeStyle}
           noteColor={activeDocSettings.noteColor}
+          noteFont={activeDocSettings.noteFont}
           canUndo={(activeTab?.undoStack.length ?? 0) > 0}
           canRedo={(activeTab?.redoStack.length ?? 0) > 0}
           spoilerCount={spoilerCovers.length}
@@ -2134,6 +2143,7 @@ export default function App() {
           onTextStyleChange={handleTextStyleChange}
           onShapeStyleChange={handleShapeStyleChange}
           onNoteColorChange={handleNoteColorChange}
+          onNoteFontChange={handleNoteFontChange}
           onInsertImage={triggerInsertImagePicker}
           onNewSpoilerCover={handleNewSpoilerCover}
           onToggleSpoilersVisible={handleToggleSpoilersVisible}
@@ -2216,6 +2226,7 @@ export default function App() {
             textStyle={activeDocSettings.textStyle}
             shapeStyle={activeDocSettings.shapeStyle}
             noteColor={activeDocSettings.noteColor}
+            noteFont={activeDocSettings.noteFont}
             annotations={activeTab.annotations}
             jumpRequest={jumpRequest}
             imageSelectionRequest={imageSelectionRequest}

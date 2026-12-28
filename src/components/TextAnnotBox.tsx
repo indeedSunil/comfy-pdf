@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Bold, GripVertical, Italic, Trash2, Underline } from 'lucide-react';
+import { FontControls } from './FontControls';
 import { useAnnotationPopover } from './useAnnotationPopover';
 import { pdfToScreen } from '../core/coords';
 import type { EditorView } from 'prosemirror-view';
@@ -18,10 +19,8 @@ import {
 } from './textEditor';
 import {
   INK_COLORS,
-  TEXT_FONT_SIZES,
   type TextStyleConfig,
   type TextAnnotation,
-  type TextFontFamily,
   type ThemeMode,
 } from '../types/annotations';
 
@@ -80,11 +79,11 @@ export function TextAnnotBox({
   const resizedWidth = (dx: number) => Math.max(60, Math.min(rightEdge - annot.x, annot.width + dx / zoom));
   const widthPx = (resize ? resizedWidth(dragOffsetPx?.dx ?? 0) : Math.max(60, annot.width)) * zoom;
 
-  const format = (patch: Partial<TextStyleConfig>) => {
+  const format = (patch: Partial<TextStyleConfig>, focus = true) => {
     const view = viewRef.current;
     if (!view) return;
     view.dispatch(applyFormat(view.state, textStyle(latest.current), patch));
-    view.focus();
+    if (focus) view.focus();
   };
 
   useLayoutEffect(() => {
@@ -247,8 +246,8 @@ export function TextAnnotBox({
             role="group"
             aria-label="Format text"
             onMouseDown={(e) => {
-              // Buttons keep the caret in the editor. Native selects need their default action.
-              if (!(e.target as Element).closest('select')) e.preventDefault();
+              // Buttons keep the caret in the editor. Font controls manage their own focus.
+              if (!(e.target as Element).closest('select, input')) e.preventDefault();
             }}
           >
             <div className="text-annot-handle" title="Drag to move text" {...dragProps}>
@@ -287,38 +286,14 @@ export function TextAnnotBox({
 
             <div className="popover-divider" />
 
-            <select
-              aria-label="Text font family"
-              className="fmt-select"
-              value={active.mixedFamily ? '' : active.fontFamily}
-              onChange={(e) =>
-                format({ fontFamily: e.target.value as TextFontFamily })
-              }
-            >
-              {active.mixedFamily && <option disabled value="">Mixed</option>}
-              <option value="sans">Sans</option>
-              <option value="serif">Serif</option>
-              <option value="mono">Mono</option>
-            </select>
-
-            <select
-              aria-label="Text font size"
-              className="fmt-select"
-              value={active.mixedSize ? '' : active.fontSize}
-              onChange={(e) =>
-                format({ fontSize: Number.parseFloat(e.target.value) })
-              }
-            >
-              {active.mixedSize && <option disabled value="">Mixed</option>}
-              {!TEXT_FONT_SIZES.includes(active.fontSize) && (
-                <option value={active.mixedSize ? '' : active.fontSize}>{active.fontSize}pt</option>
-              )}
-              {TEXT_FONT_SIZES.map((sz) => (
-                <option key={sz} value={sz}>
-                  {sz}pt
-                </option>
-              ))}
-            </select>
+            <FontControls
+              familyLabel="Text font family"
+              sizeLabel="Text font size"
+              family={active.mixedFamily ? undefined : active.fontFamily}
+              size={active.mixedSize ? undefined : active.fontSize}
+              onChange={patch => format(patch, false)}
+              focusEditor={() => viewRef.current?.focus()}
+            />
 
             <div className="popover-divider" />
 

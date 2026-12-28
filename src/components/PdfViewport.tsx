@@ -36,6 +36,7 @@ import {
   type ShapeStyleConfig,
   type TextAnnotation,
   type TextStyleConfig,
+  type FontSettings,
   type ThemeMode,
   type ToolMode,
 } from '../types/annotations';
@@ -64,6 +65,7 @@ interface PdfViewportProps {
   textStyle: TextStyleConfig;
   shapeStyle: ShapeStyleConfig;
   noteColor: string;
+  noteFont: FontSettings;
   annotations: Annotation[];
   jumpRequest: { tabId: string; page: number; seq: number } | null;
   imageSelectionRequest?: { id: string; seq: number } | null;
@@ -166,6 +168,7 @@ export function PdfViewport({
   textStyle,
   shapeStyle,
   noteColor,
+  noteFont,
   annotations,
   jumpRequest,
   imageSelectionRequest,
@@ -1144,6 +1147,7 @@ export function PdfViewport({
               textStyle={textStyle}
               shapeStyle={shapeStyle}
               noteColor={noteColor}
+              noteFont={noteFont}
               annotations={annotationsByPage.get(pageIdx) ?? EMPTY_ANNOTATIONS}
               selectedHighlightId={popover?.mode === 'highlight' ? popover.highlightId : null}
               selectedTextId={selectedTextId}

@@ -13,7 +13,30 @@ export type ToolMode =
 
 export type EraserMode = 'stroke' | 'partial';
 
-export type TextFontFamily = 'sans' | 'serif' | 'mono';
+export const FONT_LABELS = {
+  sans: 'Sans',
+  serif: 'Serif',
+  mono: 'Mono',
+  'dm-sans': 'DM Sans',
+  lora: 'Lora',
+  'playfair-display': 'Playfair Display',
+  'ibm-plex-mono': 'IBM Plex Mono',
+  caveat: 'Caveat',
+};
+
+export type TextFontFamily = keyof typeof FONT_LABELS;
+export type FontSettings = { fontFamily: TextFontFamily; fontSize: number };
+export const DEFAULT_NOTE_FONT: FontSettings = { fontFamily: 'sans', fontSize: 13 };
+export const MIN_FONT_SIZE = 6;
+export const MAX_FONT_SIZE = 144;
+
+export function isFontFamily(value: unknown): value is TextFontFamily {
+  return typeof value === 'string' && Object.hasOwn(FONT_LABELS, value);
+}
+
+export function isFontSize(value: unknown): value is number {
+  return typeof value === 'number' && value >= MIN_FONT_SIZE && value <= MAX_FONT_SIZE;
+}
 
 export type ShapeKind = 'rect' | 'circle' | 'line';
 
@@ -28,17 +51,20 @@ export const SIDE_MARGIN_PT = 260;
 
 export const ERASER_SIZES: number[] = [8, 14, 22, 32];
 
-export const TEXT_FONT_SIZES: number[] = [11, 13, 14, 15, 18, 22, 28];
+export const TEXT_FONT_SIZES: number[] = [8, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36, 48, 60, 72];
 
 export const TEXT_FONT_STACKS: Record<TextFontFamily, string> = {
   sans: "'Segoe UI Variable', 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif",
   serif: "Georgia, 'Times New Roman', Times, serif",
   mono: "'JetBrains Mono', 'Cascadia Mono', 'Courier New', monospace",
+  'dm-sans': "'DM Sans', sans-serif",
+  lora: "'Lora', serif",
+  'playfair-display': "'Playfair Display', serif",
+  'ibm-plex-mono': "'IBM Plex Mono', monospace",
+  caveat: "'Caveat', cursive",
 };
 
-export interface TextStyleConfig {
-  fontFamily: TextFontFamily;
-  fontSize: number;
+export interface TextStyleConfig extends FontSettings {
   color: string;
   bold: boolean;
   italic: boolean;
@@ -134,7 +160,7 @@ export interface ShapeAnnotation {
   sourceKey?: string;
 }
 
-export interface NoteAnnotation {
+export interface NoteAnnotation extends Partial<FontSettings> {
   id: string;
   type: 'note';
   pageIndex: number;

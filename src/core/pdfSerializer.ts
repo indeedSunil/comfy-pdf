@@ -30,6 +30,7 @@ import type {
   TextFontFamily,
   TextStyleConfig,
 } from '../types/annotations';
+import { FONT_LABELS, isFontFamily, isFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE } from '../types/annotations';
 import { readTextRuns, textRuns } from './textRuns';
 import { normalizeFontNames } from './pdfFontNames';
 import { isMarginAnnotation } from './annotationData';
@@ -230,8 +231,7 @@ function validMarginItem(item: Annotation, pages: number): boolean {
   switch (item.type) {
     case 'text':
       return point(item) && color(item.color) && typeof item.text === 'string' &&
-        Number.isFinite(item.width) && Number.isFinite(item.fontSize) &&
-        ['sans', 'serif', 'mono'].includes(item.fontFamily) &&
+        Number.isFinite(item.width) && isFontSize(item.fontSize) && isFontFamily(item.fontFamily) &&
         [item.bold, item.italic, item.underline].every(v => typeof v === 'boolean');
     case 'note':
       return point(item) && color(item.color) && typeof item.text === 'string';
@@ -350,7 +350,9 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
         const da = readTextValue(entry.get(PDFName.of('DA'))) ?? '';
 
         let fontFamily: TextFontFamily = 'sans';
-        if (/times/i.test(ds) || /times/i.test(da)) fontFamily = 'serif';
+        const familyId = readTextValue(entry.get(PDFName.of('EFFontFamily')));
+        if (createdByApp && isFontFamily(familyId)) fontFamily = familyId;
+        else if (/times/i.test(ds) || /times/i.test(da)) fontFamily = 'serif';
         else if (/courier/i.test(ds) || /courier/i.test(da)) fontFamily = 'mono';
 
         let fontSize = 14;
@@ -385,7 +387,7 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
           width: Math.max(60, maxX - minX),
           text: contents,
           fontFamily,
-          fontSize: Math.max(8, Math.min(72, fontSize)),
+          fontSize: Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, fontSize)),
           color: textColor,
           bold,
           italic,
@@ -465,6 +467,12 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
           pdfName: nm,
           sourceKey,
         };
+        if (createdByApp) {
+          const family = readTextValue(entry.get(PDFName.of('EFFontFamily')));
+          const size = entry.get(PDFName.of('EFFontSize'));
+          if (isFontFamily(family)) noteAnnot.fontFamily = family;
+          if (size instanceof PDFNumber && isFontSize(size.asNumber())) noteAnnot.fontSize = size.asNumber();
+        }
         annotations.push(noteAnnot);
       } else if (subtype === 'Stamp') {
         const rect = readNumberArray(pdfDoc, entry.get(PDFName.of('Rect')));
@@ -563,6 +571,10 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
         if (parsed?.version === 1 && Array.isArray(parsed.annotations)) {
           for (const item of parsed.annotations) {
             if (validMarginItem(item, pages.length)) {
+              if (item.type === 'note') {
+                if (!isFontFamily(item.fontFamily)) delete item.fontFamily;
+                if (!isFontSize(item.fontSize)) delete item.fontSize;
+              }
               if (item.type === 'text') item.runs = readTextRuns(item.text, item.runs);
               annotations.push({ ...item, createdByApp: true });
             }
@@ -750,10 +762,42 @@ function pickStandardFont(
   return StandardFonts.Helvetica;
 }
 
+// The CSS and the serializer use the same offline files. Vite resolves their
+// URLs relative to the worker or fallback bundle, including on GitHub Pages.
+const fontFiles = import.meta.glob<string>('../fonts/*.ttf', {
+  eager: true, query: '?url', import: 'default',
+});
+
+function makeFontLoader(pdfDoc: PDFDocument) {
+  const cache = new Map<string, PDFFont>();
+  return async ({ fontFamily, bold, italic }: TextStyleConfig) => {
+    const standard = fontFamily === 'sans' || fontFamily === 'serif' || fontFamily === 'mono'
+      ? pickStandardFont(fontFamily, bold, italic) : null;
+    const slant = italic && fontFamily !== 'caveat' ? 'italic' : 'normal';
+    const key = standard ?? `../fonts/${fontFamily}-${bold ? 700 : 400}-${slant}.ttf`;
+    const cached = cache.get(key);
+    if (cached) return cached;
+
+    let font: PDFFont;
+    if (standard) {
+      font = await pdfDoc.embedFont(standard);
+    } else {
+      const url = fontFiles[key];
+      if (!url) throw new Error(`Missing font file for ${fontFamily}`);
+      const [fontkit, response] = await Promise.all([import('@pdf-lib/fontkit'), fetch(url)]);
+      if (!response.ok) throw new Error(`Could not load ${FONT_LABELS[fontFamily]} for saving`);
+      pdfDoc.registerFontkit(fontkit.default);
+      font = await pdfDoc.embedFont(await response.arrayBuffer(), { subset: true });
+    }
+    cache.set(key, font);
+    return font;
+  };
+}
+
 async function createTextAppearanceRef(
   pdfDoc: PDFDocument,
   annot: TextAnnotation,
-  getFont: (font: StandardFonts) => Promise<PDFFont>
+  getFont: ReturnType<typeof makeFontLoader>
 ): Promise<{ rect: PdfRect; apRef: PDFRef }> {
   const minX = fmtNum(annot.x);
   const maxY = fmtNum(annot.y);
@@ -761,9 +805,7 @@ async function createTextAppearanceRef(
   const maxWidth = boxWidth - 8;
   const cmds = ['q'];
   const fonts: Record<string, PDFRef> = {};
-  const names = new Map<StandardFonts, string>();
-  // All available text faces share WinAnsi. Keep supported punctuation (e.g. smart quotes).
-  let supported: Set<number> | undefined;
+  const faces = new Map<PDFFont, { name: string; supported: Set<number> }>();
   let top = maxY - 3;
 
   // Only lay out visible lines. /Contents and /EFTextRuns keep all overflow
@@ -793,7 +835,9 @@ async function createTextAppearanceRef(
         x += glyph.width;
       }
       const encoded = font.encodeText(text).toString();
-      cmds.push(`BT /${name} ${fmtNum(fontSize)} Tf ${color} rg ${fmtNum(start)} ${fmtNum(baseline)} Td ${encoded} Tj ET`);
+      // Caveat has no italic file. Match the editor's synthetic italic.
+      const shear = style.fontFamily === 'caveat' && style.italic ? 0.21 : 0;
+      cmds.push(`BT /${name} ${fmtNum(fontSize)} Tf ${color} rg 1 0 ${shear} 1 ${fmtNum(start)} ${fmtNum(baseline)} Tm ${encoded} Tj ET`);
       if (style.underline) {
         const y = fmtNum(baseline - Math.max(1.2, fontSize * 0.12));
         const stroke = fmtNum(Math.max(0.7, fontSize * 0.06));
@@ -807,12 +851,14 @@ async function createTextAppearanceRef(
   let start = 0;
   for (const { end, style } of textRuns(annot)) {
     if (top <= 0) break;
-    const face = pickStandardFont(style.fontFamily, style.bold, style.italic);
-    const font = await getFont(face);
-    const name = names.get(face) ?? `F${names.size + 1}`;
-    names.set(face, name);
-    fonts[name] = font.ref;
-    supported ??= new Set(font.getCharacterSet());
+    const font = await getFont(style);
+    let face = faces.get(font);
+    if (!face) {
+      face = { name: `F${faces.size + 1}`, supported: new Set(font.getCharacterSet()) };
+      faces.set(font, face);
+      fonts[face.name] = font.ref;
+    }
+    const { name, supported } = face;
     const widths = new Map<string, number>();
     for (let i = start; i < end && top > 0; i++) {
       const raw = annot.text[i];
@@ -1000,14 +1046,7 @@ export async function writeAnnotationsToPdf(
   }
 
   const modDateStr = formatPdfDate();
-  const embeddedFontCache = new Map<StandardFonts, PDFFont>();
-  const getEmbeddedFont = async (key: StandardFonts): Promise<PDFFont> => {
-    const cached = embeddedFontCache.get(key);
-    if (cached) return cached;
-    const embedded = await pdfDoc.embedFont(key);
-    embeddedFontCache.set(key, embedded);
-    return embedded;
-  };
+  const getEmbeddedFont = makeFontLoader(pdfDoc);
 
   for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
     const page = pages[pageIndex];
@@ -1076,7 +1115,7 @@ export async function writeAnnotationsToPdf(
             ? 'Times'
             : annot.fontFamily === 'mono'
               ? 'Courier'
-              : 'Helvetica';
+              : annot.fontFamily === 'sans' ? 'Helvetica' : FONT_LABELS[annot.fontFamily];
         const dsParts = [
           `font-family: ${dsFamily}`,
           `font-size: ${fmtNum(annot.fontSize)}pt`,
@@ -1086,7 +1125,7 @@ export async function writeAnnotationsToPdf(
         ];
         if (annot.underline) dsParts.push('text-decoration: underline');
 
-        const daStr = `${rgb[0]} ${rgb[1]} ${rgb[2]} rg /${dsFamily} ${fmtNum(annot.fontSize)} Tf`;
+        const daStr = `${rgb[0]} ${rgb[1]} ${rgb[2]} rg /${dsFamily.replaceAll(' ', '')} ${fmtNum(annot.fontSize)} Tf`;
 
         const textDict = pdfDoc.context.obj({
           Type: 'Annot',
@@ -1095,6 +1134,7 @@ export async function writeAnnotationsToPdf(
           Contents: PDFHexString.fromText(annot.text),
           DA: PDFString.of(daStr),
           DS: PDFHexString.fromText(dsParts.join('; ')),
+          EFFontFamily: PDFName.of(annot.fontFamily),
           C: rgb,
           F: 4,
           NM: name,
@@ -1185,6 +1225,8 @@ export async function writeAnnotationsToPdf(
           AP: { N: apRef },
         });
 
+        if (isFontFamily(annot.fontFamily)) noteDict.set(PDFName.of('EFFontFamily'), PDFName.of(annot.fontFamily));
+        if (isFontSize(annot.fontSize)) noteDict.set(PDFName.of('EFFontSize'), PDFNumber.of(annot.fontSize));
         const ref = pdfDoc.context.register(noteDict);
         keptRefs.push(ref);
       } else if (annot.type === 'image') {

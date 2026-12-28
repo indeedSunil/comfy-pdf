@@ -108,6 +108,7 @@
 - [x] Add an optional first-use tour, restyle sticky notes and text editing, restore font and size menus, and support dragging edited notes and shapes in Select mode.
 - [x] Lock shapes and text until clicked. Add a focus outline, toolbar grip and width control for text boxes.
 - [x] Support scrollable multiline paste, selection-only formatting, caret styles, overflow notices and rich `/FreeText` round trips on pages and in margins.
+- [x] Add five offline fonts, custom decimal point sizes, embedded PDF text appearances and independent per-document defaults for text and sticky notes.
 
 ## Future Enhancements
 - [ ] Ctrl+F text search highlight and sidebar page thumbnails

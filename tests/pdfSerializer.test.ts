@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   APP_ANNOT_PREFIX,
   EF_MARGIN_CATALOG_KEY,
@@ -782,4 +783,76 @@ it('keeps long rich text in one /FreeText, renders styled spans and wraps long t
 
   const margin = { ...annot, x: -190 };
   expect(await readAnnotationsFromPdf(await writeAnnotationsToPdf(saved, [margin]))).toMatchObject([margin]);
+});
+
+it('embeds each offline face only once per save and preserves custom sizes across repeated saves', async () => {
+  // Vitest resolves asset imports to local dev URLs. Read the real bundled font bytes.
+  const loadFont = vi.fn(async (url: string) => {
+    expect(url).toMatch(/^\/src\/fonts\/[a-z0-9-]+\.ttf$/);
+    return new Response(await readFile(url.slice(1)));
+  });
+  vi.stubGlobal('fetch', loadFont);
+  try {
+    const families = ['dm-sans', 'lora', 'playfair-display', 'ibm-plex-mono', 'caveat'] as const;
+    const boxes: TextAnnotation[] = families.map((fontFamily, i) => {
+      const base = { fontFamily, fontSize: 12.375, color: '#292929', bold: false, italic: false, underline: false };
+      return {
+        ...base, id: 'font-' + i, type: 'text', createdByApp: true, pageIndex: 0,
+        x: 20, y: 700 - 100 * i, width: 500, text: 'normal bold italic both repeat',
+        runs: [
+          { end: 7, style: base },
+          { end: 12, style: { ...base, bold: true, fontSize: 17.5 } },
+          { end: 19, style: { ...base, italic: true } },
+          { end: 24, style: { ...base, bold: true, italic: true } },
+          { end: 30, style: base },
+        ],
+      };
+    });
+    const first = await writeAnnotationsToPdf(await createPdfWithLink(), boxes);
+    expect(loadFont).toHaveBeenCalledTimes(18);
+    const restored = await readAnnotationsFromPdf(first);
+    expect(restored).toMatchObject(boxes);
+    const second = await writeAnnotationsToPdf(first, restored);
+    expect(await readAnnotationsFromPdf(second)).toMatchObject(boxes);
+    const pdf = await PDFDocument.load(second);
+    const entries = pdf.getPage(0).node.Annots()!;
+    expect(entries.size()).toBe(boxes.length + 1);
+    for (const [i, family] of families.entries()) {
+      const ap = entries.lookup(i + 1, PDFDict).lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N'));
+      if (!(ap instanceof PDFRawStream)) throw new Error('Expected appearance stream');
+      const fonts = ap.dict.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict);
+      expect(fonts.keys()).toHaveLength(family === 'caveat' ? 2 : 4);
+      for (const key of fonts.keys()) {
+        const desc = fonts.lookup(key, PDFDict).lookup(PDFName.of('DescendantFonts'), PDFArray).lookup(0, PDFDict);
+        expect(desc.lookup(PDFName.of('FontDescriptor'), PDFDict).lookup(PDFName.of('FontFile2'))).toBeInstanceOf(PDFRawStream);
+      }
+    }
+    expect(pdf.context.enumerateIndirectObjects()).toHaveLength(
+      (await PDFDocument.load(first)).context.enumerateIndirectObjects().length
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('preserves independent note fonts on pages and in margins and tolerates old notes', async () => {
+  const note: NoteAnnotation = {
+    id: 'plain', type: 'note', createdByApp: true, pageIndex: 0,
+    x: 70, y: 660, color: '#FFE666', text: 'Old note',
+  };
+  const notes: NoteAnnotation[] = [
+    note,
+    { ...note, id: 'styled', x: 130, text: 'Read again', fontFamily: 'caveat', fontSize: 19.75 },
+    { ...note, id: 'margin', x: -60, fontFamily: 'playfair-display', fontSize: 11.5 },
+  ];
+  const saved = await writeAnnotationsToPdf(await createPdfWithLink(), notes);
+  expect(await readAnnotationsFromPdf(saved)).toMatchObject(notes);
+  const malformed = await PDFDocument.load(saved);
+  const entry = malformed.getPage(0).node.Annots()!.lookup(2, PDFDict);
+  entry.set(PDFName.of('EFFontFamily'), PDFName.of('constructor'));
+  entry.set(PDFName.of('EFFontSize'), malformed.context.obj(10000));
+  const restored = await readAnnotationsFromPdf(await malformed.save());
+  expect(restored[1]).toMatchObject({ text: 'Read again' });
+  expect(restored[1]).not.toHaveProperty('fontFamily');
+  expect(restored[1]).not.toHaveProperty('fontSize');
 });
