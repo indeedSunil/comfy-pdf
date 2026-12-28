@@ -21,24 +21,25 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 ## Features
 
 ### Reading & Performance
+- **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **More (…) → Start tour**.
 - **Multi-tab workspace** — Open multiple PDFs side by side with browser-style tabs, unsaved-change indicators, universal drag-and-drop onto any part of the window, `Ctrl + Tab` switching, and `Ctrl + W` close confirmation.
 - **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
 - **Per-PDF remembered settings** — Each PDF independently remembers its own zoom level, last page, scroll position, side-margin state, sidebar state/tab, and tool colors/styles without leaking across unrelated documents.
 - **Smooth centered zooming** — GPU-composited `Ctrl + Wheel` / pinch zoom anchored at the horizontal center (no rightward drift or 1-frame snap), preset zoom dropdown, and a toggling Fit-Width button.
 - **Large-PDF speed & crisp text** — O(log N) windowed DOM page virtualization, isolated per-tab PDF.js workers, deferred text-layer creation while scrolling, off-thread `pdf-lib` Web Worker serialization, raw binary Tauri IPC, 2× minimum supersampled rasterization (crisp even below 150% zoom), and vector glyph fallback on WebKit2GTK to eliminate missing-glyph boxes.
 - **Dark & Light modes** — One-click Sun/Moon toggle in the toolbar and `⋮` menu, synced across menus, sidebar, dialogs, and scrollbars.
-- **Flexible toolbar layout** — Switch between the classic **Top Bar** and a pixel-snapped floating **Bottom Dock** from the `⋮` menu. Responsive wrapping keeps controls usable on narrow and half-screen windows.
+- **Flexible toolbar layout** — Move the floating toolbar between **Top Bar** and **Bottom Dock** from the **More (…)** menu. Responsive wrapping keeps controls usable on narrow and half-screen windows.
 
 ### Annotations & Borderless Side Margins
 - **Text-snapped highlighter (`H`)** — Merges selection rects cleanly into ISO 32000 `QuadPoints` with `multiply` blending and a floating selection popover (`Highlight`, `Recolor`, `Copy`, `Delete`).
 - **Wet-ink pen (`D`)** — Coalesced high-frequency pointer sampling with `perfect-freehand` variable-width ribbons, custom pen-nib cursor, colors, widths, and **`Shift` + Draw** for perfectly straight lines.
 - **Dual vector eraser (`E`)** — Switch between **Whole-stroke** erasure and **Part-by-part** analytical circle-clipping erasure with adjustable radius.
-- **Formatted text boxes (`T`)** — Draggable `/FreeText` annotations supporting **Bold**, **Italic**, **Underline**, **Sans / Serif / Mono** fonts, multiple sizes, and colors.
-- **Shapes (`S`)** — Native `/Square`, `/Circle`, and `/Line` with outline, fill, and borderless toggles, `Shift` aspect/45° angle lock, plus double-click move and 8-handle resize.
-- **Sticky notes (`N`)** — Draggable `/Text` pins with expandable color-coded comment cards.
+- **Formatted text boxes (`T`)** — Click a box to edit it. Select words to change their **bold**, *italic*, underline, font, size or color. With no selection, changes apply to the next text you type. Drag the toolbar grip to move the box and the right edge to change its width. Long pastes scroll inside the editor. Folio saves the entire text and warns when it extends beyond the page.
+- **Shapes (`S`)** — Native `/Square`, `/Circle`, and `/Line` with outline, fill, and borderless toggles, `Shift` aspect/45° angle lock, and resize handles. In Select mode, click the outline or filled area to unlock a shape, then drag to move or resize it. Click away or press `Esc` to lock text and shapes again.
+- **Sticky notes (`N`)** — Click a colored pin to edit a note. Drag the pin or the open note’s header to move it.
 - **Images (`I`)** — Insert PNG/JPEG/WebP/GIF/BMP via file picker, drag-and-drop at cursor, or `Ctrl + V` clipboard paste (`/Stamp` + `/AP`, movable and aspect-locked corner resize).
 - **Borderless side-margin gutters** — Expand the outer left and right margins to draw, write, pin notes, or drop images *outside* the PDF page without altering PDF page dimensions (persisted privately inside `/EFMarginData`). Margin text has no clunky background box and automatically adapts black/white contrast for Dark and Light mode.
-- **Single-placement flow & history** — Placing a sticky note or shape automatically returns to Select/Scroll mode; full **Undo / Redo** (`Ctrl + Z` / `Ctrl + Y`).
+- **Single-placement flow & history** — Placing text, a sticky note or a shape automatically returns to Select/Scroll mode; full **Undo / Redo** (`Ctrl + Z` / `Ctrl + Y`).
 
 ### Active-Recall Study Tools
 - **Spoiler Cover overlays** — Floating study boxes and full-width reading curtains to hide answers during active recall. Move, 8-edge resize, lock, toggle click-through, pick custom colors and opacity, duplicate, and hide/restore globally (`Ctrl + Alt + H` / `Ctrl + Alt + U`) without modifying the PDF.

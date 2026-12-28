@@ -28,7 +28,7 @@ export const SIDE_MARGIN_PT = 260;
 
 export const ERASER_SIZES: number[] = [8, 14, 22, 32];
 
-export const TEXT_FONT_SIZES: number[] = [11, 13, 15, 18, 22, 28];
+export const TEXT_FONT_SIZES: number[] = [11, 13, 14, 15, 18, 22, 28];
 
 export const TEXT_FONT_STACKS: Record<TextFontFamily, string> = {
   sans: "'Segoe UI Variable', 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif",
@@ -95,7 +95,13 @@ export interface InkAnnotation {
   sourceKey?: string;
 }
 
-export interface TextAnnotation {
+/** Consecutive styles ending at exclusive UTF-16 offsets in TextAnnotation.text. */
+export interface TextRun {
+  end: number;
+  style: TextStyleConfig;
+}
+
+export interface TextAnnotation extends TextStyleConfig {
   id: string;
   type: 'text';
   pageIndex: number;
@@ -103,12 +109,8 @@ export interface TextAnnotation {
   y: number;
   width: number;
   text: string;
-  fontFamily: TextFontFamily;
-  fontSize: number;
-  color: string;
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
+  /** Omitted when the entire text uses the annotation's default style. */
+  runs?: TextRun[];
   createdByApp: boolean;
   pdfName?: string;
   sourceKey?: string;

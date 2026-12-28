@@ -392,6 +392,8 @@ export const PdfPageView = memo(function PdfPageView({
     activeShapeStartRef.current = null;
     activeShapeEndRef.current = null;
     shapeDragRef.current = null;
+    shapeDraftRef.current = null;
+    setShapeDraft(null);
     isErasingRef.current = false;
     onDrawingStateChange(false);
   }, [toolMode, onDrawingStateChange]);
@@ -884,7 +886,7 @@ export const PdfPageView = memo(function PdfPageView({
     mode: 'move' | ShapeHandleId,
     shape: ShapeAnnotation
   ) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || shapeDragRef.current || shape.id !== selectedShapeId) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -904,7 +906,10 @@ export const PdfPageView = memo(function PdfPageView({
     const pt = pagePdfPointFromClient(e.clientX, e.clientY);
     let geom: ShapeGeometry;
     if (drag.mode === 'move') {
-      geom = moveShape(drag.orig, pt.x - drag.startPdf.x, pt.y - drag.startPdf.y);
+      const dx = pt.x - drag.startPdf.x;
+      const dy = pt.y - drag.startPdf.y;
+      if (!drag.moved && Math.hypot(dx, dy) * zoom < 3) return;
+      geom = moveShape(drag.orig, dx, dy);
     } else {
       let target = pt;
       if (e.shiftKey && (drag.mode === 'p1' || drag.mode === 'p2')) {
@@ -937,10 +942,23 @@ export const PdfPageView = memo(function PdfPageView({
     shapeDraftRef.current = null;
     onDrawingStateChange(false);
     if (!cancelled && drag.moved && draft && draft.id === shape.id) {
-      onUpdateShape(shape.id, draft.geom);
+      const { x1, y1, x2, y2 } = drag.orig;
+      const next = draft.geom;
+      if (x1 !== next.x1 || y1 !== next.y1 || x2 !== next.x2 || y2 !== next.y2) {
+        onUpdateShape(shape.id, next);
+      }
     }
     setShapeDraft(null);
   };
+
+  const shapeDragProps = (shape: ShapeAnnotation) => ({
+    onPointerMove: (e: ReactPointerEvent<SVGElement>) => moveShapeDrag(e, shape),
+    onPointerUp: (e: ReactPointerEvent<SVGElement>) => endShapeDrag(e, shape, false),
+    onPointerCancel: (e: ReactPointerEvent<SVGElement>) => endShapeDrag(e, shape, true),
+    onLostPointerCapture: (e: ReactPointerEvent<SVGElement>) => endShapeDrag(e, shape, true),
+    onClick: (e: MouseEvent<SVGElement>) => e.stopPropagation(),
+    onDoubleClick: (e: MouseEvent<SVGElement>) => e.stopPropagation(),
+  });
 
   const handlePageDoubleClick = (e: MouseEvent<HTMLDivElement>) => {
     if (toolMode !== 'select' || shapes.length === 0) return;
@@ -1010,9 +1028,8 @@ export const PdfPageView = memo(function PdfPageView({
         zoom
       );
       const inMargin = localX < 0 || localX > slotRect.width;
-      const defaultWidth = inMargin
-        ? Math.min(200, Math.max(100, marginPt - 20))
-        : Math.min(220, Math.max(100, widthPt - pdfPt.x - 16));
+      const rightEdge = inMargin ? (pdfPt.x < 0 ? 0 : widthPt + marginPt) : widthPt;
+      const defaultWidth = Math.min(inMargin ? 200 : 260, Math.max(60, rightEdge - pdfPt.x - 8));
       const id = crypto.randomUUID();
       onAddText({
         id,
@@ -1115,7 +1132,7 @@ export const PdfPageView = memo(function PdfPageView({
                     ry={2.5}
                     fill={h.color}
                     fillOpacity={0.92}
-                    stroke={isSelected ? '#0078d4' : undefined}
+                    stroke={isSelected ? 'var(--handle-ink)' : undefined}
                     strokeWidth={isSelected ? 1.5 : 0}
                   />
                 );
@@ -1185,49 +1202,49 @@ export const PdfPageView = memo(function PdfPageView({
             const sw = shape.strokeWidth > 0 ? Math.max(1, shape.strokeWidth * zoom) : 0;
             const hasFill = Boolean(shape.fillColor && shape.fillColor !== 'transparent');
 
-            if (shape.shapeKind === 'line') {
-              return (
-                <line
-                  key={shape.id}
-                  x1={p1.x}
-                  y1={p1.y}
-                  x2={p2.x}
-                  y2={p2.y}
-                  stroke={shape.color}
+            const line = shape.shapeKind === 'line';
+            const Element = line ? 'line' : shape.shapeKind === 'rect' ? 'rect' : 'ellipse';
+            const geometry = line
+              ? { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }
+              : shape.shapeKind === 'rect'
+                ? { x: minX, y: minY, width: w, height: h }
+                : {
+                    cx: minX + w / 2, cy: minY + h / 2,
+                    rx: Math.max(0.5, w / 2), ry: Math.max(0.5, h / 2),
+                  };
+            return (
+              <g key={shape.id}>
+                <Element
+                  {...geometry}
+                  stroke={line || sw > 0 ? shape.color : 'none'}
                   strokeWidth={sw}
                   strokeLinecap="round"
-                  strokeOpacity={shape.opacity}
-                />
-              );
-            }
-            if (shape.shapeKind === 'rect') {
-              return (
-                <rect
-                  key={shape.id}
-                  x={minX}
-                  y={minY}
-                  width={w}
-                  height={h}
-                  stroke={sw > 0 ? shape.color : 'none'}
-                  strokeWidth={sw}
                   strokeLinejoin="round"
-                  fill={hasFill ? shape.fillColor : 'none'}
+                  strokeOpacity={line ? shape.opacity : undefined}
+                  fill={hasFill && !line ? shape.fillColor : 'none'}
                   fillOpacity={hasFill ? 0.24 : 0}
                 />
-              );
-            }
-            return (
-              <ellipse
-                key={shape.id}
-                cx={minX + w / 2}
-                cy={minY + h / 2}
-                rx={Math.max(0.5, w / 2)}
-                ry={Math.max(0.5, h / 2)}
-                stroke={sw > 0 ? shape.color : 'none'}
-                strokeWidth={sw}
-                fill={hasFill ? shape.fillColor : 'none'}
-                fillOpacity={hasFill ? 0.24 : 0}
-              />
+                {/* Keep the same generous stroke target before and after unlocking. */}
+                {toolMode === 'select' && (
+                  <Element
+                    {...geometry}
+                    className={shape.id === selectedShapeId ? 'shape-move-target' : 'shape-select-target'}
+                    fill="transparent"
+                    stroke="transparent"
+                    strokeWidth={sw + 12}
+                    strokeLinecap="round"
+                    pointerEvents={hasFill && !line ? 'all' : 'stroke'}
+                    {...shapeDragProps(shape)}
+                    onPointerDown={(ev) => beginShapeDrag(ev, 'move', shape)}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      if (shape.id === selectedShapeId) return;
+                      window.getSelection()?.removeAllRanges();
+                      onSelectShape(shape.id);
+                    }}
+                  />
+                )}
+              </g>
             );
           })}
 
@@ -1260,14 +1277,7 @@ export const PdfPageView = memo(function PdfPageView({
         const midX = (left + right) / 2;
         const midY = (top + bottom) / 2;
         const HANDLE = 9;
-        const stop = (ev: MouseEvent<SVGElement>) => ev.stopPropagation();
-        const dragProps = {
-          onPointerMove: (ev: ReactPointerEvent<SVGElement>) => moveShapeDrag(ev, shape),
-          onPointerUp: (ev: ReactPointerEvent<SVGElement>) => endShapeDrag(ev, shape, false),
-          onPointerCancel: (ev: ReactPointerEvent<SVGElement>) => endShapeDrag(ev, shape, true),
-          onClick: stop,
-          onDoubleClick: stop,
-        };
+        const dragProps = shapeDragProps(shape);
         const boxHandles: Array<{ id: ShapeHandleId; x: number; y: number; cursor: string }> = [
           { id: 'nw', x: left, y: top, cursor: 'nwse-resize' },
           { id: 'n', x: midX, y: top, cursor: 'ns-resize' },
@@ -1316,7 +1326,7 @@ export const PdfPageView = memo(function PdfPageView({
                   width={Math.max(1, right - left)}
                   height={Math.max(1, bottom - top)}
                   fill="transparent"
-                  stroke="#0078d4"
+                  stroke="var(--handle-ink)"
                   strokeWidth={1.2}
                   strokeDasharray="5 3"
                   style={{ cursor: 'move', pointerEvents: 'all' }}
@@ -1369,6 +1379,7 @@ export const PdfPageView = memo(function PdfPageView({
               onDeselect={() => onSelectText(null)}
               onUpdate={onUpdateText}
               onDelete={onDeleteText}
+              onDrawingStateChange={onDrawingStateChange}
             />
           ))}
           {notes.map((n) => (
@@ -1385,6 +1396,7 @@ export const PdfPageView = memo(function PdfPageView({
               onClose={() => onOpenNote(null)}
               onUpdate={onUpdateNote}
               onDelete={onDeleteNote}
+              onDrawingStateChange={onDrawingStateChange}
             />
           ))}
         </div>

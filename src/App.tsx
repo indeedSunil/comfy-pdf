@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Compass, FileText, FolderOpen } from 'lucide-react';
+import { shouldOfferTour, StartTour } from './components/StartTour';
+import folioIcon from './folio.svg';
 import { clampZoom, type PdfPoint } from './core/coords';
 import {
   confirmHostWindowClose,
@@ -143,6 +146,8 @@ export default function App() {
     id: string;
     seq: number;
   } | null>(null);
+  const [offerTour, setOfferTour] = useState(shouldOfferTour);
+  const [tourOpen, setTourOpen] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [exitPrompt, setExitPrompt] = useState<ExitPromptState | null>(null);
   const [exitSaving, setExitSaving] = useState(false);
@@ -841,6 +846,7 @@ export default function App() {
         annotations: [...curr.annotations, annot],
         deletedKeys: curr.deletedKeys,
       }));
+      setToolMode('select');
     },
     [applyActiveTabMutation]
   );
@@ -1345,15 +1351,21 @@ export default function App() {
     }
   }, []);
 
-  const handleOpenSample = useCallback(async () => {
+  const handleOpenSample = useCallback(async (startTour = false) => {
     try {
       const sample = await openSamplePdf(beginFileReadProgress);
       await openDocumentInTab(sample);
+      if (startTour) setTourOpen(true);
     } catch (err) {
       setLoadingState(null);
       setGlobalError(err instanceof Error ? err.message : String(err));
     }
   }, [beginFileReadProgress, openDocumentInTab]);
+
+  const handleStartTour = () => {
+    if (activeTab) setTourOpen(true);
+    else void handleOpenSample(true);
+  };
 
   const handleDropFile = useCallback(
     async (file: File) => {
@@ -1891,10 +1903,12 @@ export default function App() {
   // Global keyboard shortcuts (including Ctrl+W close tab, Ctrl+Tab cycle tabs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (exitPromptRef.current || isEditableTarget(e.target)) return;
-
+      if (exitPromptRef.current) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
+      const saveFromText = mod && key === 's' && e.target instanceof HTMLElement &&
+        e.target.closest('.text-annot-box');
+      if (isEditableTarget(e.target) && !saveFromText) return;
 
       if (!mod && !e.altKey) {
         if (key === 'v') {
@@ -1934,12 +1948,12 @@ export default function App() {
       if (!mod) return;
 
       // Global Spoiler Cover shortcuts matching github.com/indeedSunil/spoiler-cover
-      if (e.altKey && key === 'h') {
+      if (activeTabIdRef.current && e.altKey && key === 'h') {
         e.preventDefault();
         handleToggleSpoilersVisible();
         return;
       }
-      if (e.altKey && key === 'u') {
+      if (activeTabIdRef.current && e.altKey && key === 'u') {
         e.preventDefault();
         handleDisableSpoilersClickThrough();
         return;
@@ -2097,6 +2111,7 @@ export default function App() {
           canRedo={(activeTab?.redoStack.length ?? 0) > 0}
           spoilerCount={spoilerCovers.length}
           spoilersVisible={anySpoilerVisible}
+          onStartTour={handleStartTour}
           onOpen={() => void handleOpen()}
           onSaveInPlace={() => {
             if (activeTab) void saveTab(activeTab.tabId, 'save');
@@ -2234,11 +2249,12 @@ export default function App() {
         ) : (
           <div className="empty-state">
             <div className="empty-card">
+              <div className="welcome-art" aria-hidden="true">
+                <img src={folioIcon} width="72" height="72" alt="" />
+              </div>
               <h1 className="empty-title">Folio PDF</h1>
               <p className="empty-subtitle">
-                Portable PDF editor with multi-tab reading, chapters &amp; metadata sidebar, smooth
-                focal zoom, text-snapped highlights, wet ink, shapes, images, side-margin notes, and
-                atomic in-place autosaving.
+                Open a PDF or drop one here to read, highlight, and take notes.
               </p>
               <div className="empty-actions">
                 <button
@@ -2246,6 +2262,7 @@ export default function App() {
                   className="icon-btn primary"
                   onClick={() => void handleOpen()}
                 >
+                  <FolderOpen size={16} />
                   Open PDF…
                 </button>
                 <button
@@ -2253,14 +2270,33 @@ export default function App() {
                   className="icon-btn"
                   onClick={() => void handleOpenSample()}
                 >
+                  <FileText size={16} />
                   Open Sample PDF
                 </button>
+                {offerTour && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={handleStartTour}
+                    title="Take a guided tour with the sample PDF"
+                  >
+                    <Compass size={16} />
+                    Start tour
+                  </button>
+                )}
               </div>
               <div className="empty-hint">
-                Tools: <code>V</code> Select • <code>H</code> Highlight • <code>D</code> Draw Ink •{' '}
-                <code>T</code> Text • <code>S</code> Shapes • <code>N</code> Note •{' '}
-                <code>I</code> Image • <code>E</code> Eraser • <code>Ctrl+B</code> Chapters •{' '}
-                <code>Ctrl+Tab</code> Switch Tabs.
+                <strong>Tools</strong>
+                <span>Select <kbd>V</kbd></span>
+                <span>Highlight <kbd>H</kbd></span>
+                <span>Draw Ink <kbd>D</kbd></span>
+                <span>Text <kbd>T</kbd></span>
+                <span>Shapes <kbd>S</kbd></span>
+                <span>Note <kbd>N</kbd></span>
+                <span>Image <kbd>I</kbd></span>
+                <span>Eraser <kbd>E</kbd></span>
+                <span>Chapters <kbd>Ctrl+B</kbd></span>
+                <span>Switch Tabs <kbd>Ctrl+Tab</kbd></span>
               </div>
               {isWebRuntime && (
                 <div className="web-storage-section">
@@ -2330,15 +2366,24 @@ export default function App() {
           </div>
         )}
 
-        <SpoilerCoverLayer
-          covers={spoilerCovers}
-          globalHidden={spoilersGlobalHidden}
-          onUpdateCover={handleUpdateSpoilerCover}
-          onDuplicateCover={handleDuplicateSpoilerCover}
-          onNewCover={handleNewSpoilerCover}
-          onRemoveCover={handleRemoveSpoilerCover}
-        />
+        {activeTab && (
+          <SpoilerCoverLayer
+            covers={spoilerCovers}
+            globalHidden={spoilersGlobalHidden}
+            onUpdateCover={handleUpdateSpoilerCover}
+            onDuplicateCover={handleDuplicateSpoilerCover}
+            onNewCover={handleNewSpoilerCover}
+            onRemoveCover={handleRemoveSpoilerCover}
+          />
+        )}
       </div>
+
+      {tourOpen && activeTab && (
+        <StartTour onClose={() => {
+          setOfferTour(false);
+          setTourOpen(false);
+        }} />
+      )}
 
       {loadingState && <LoadingOverlay state={loadingState} />}
 

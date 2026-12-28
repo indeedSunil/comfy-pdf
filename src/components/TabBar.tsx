@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import folioIcon from '../folio.svg';
 import {
-  AppWindow,
   Check,
   Copy,
   FileText,
@@ -152,7 +152,7 @@ export function TabBar({
           title="Window Menu (or right-click top bar)"
           aria-label="Window Menu"
         >
-          <AppWindow size={14} />
+          <img src={folioIcon} width="20" height="20" alt="" draggable={false} />
         </button>
       )}
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
+import { TEXT_FONT_SIZES } from '../src/types/annotations';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   extractPdfMetadata,
@@ -39,6 +40,10 @@ class MemoryStorage {
 }
 
 describe('preferences persistence & validation', () => {
+  it('offers the default text size in the font size menus', () => {
+    expect(TEXT_FONT_SIZES).toContain(getDefaultDocumentSettings().textStyle.fontSize);
+  });
+
   it('round-trips all user tool, style, dock, and sidebar preferences', () => {
     const store = new MemoryStorage();
     const custom: UserPreferences = {

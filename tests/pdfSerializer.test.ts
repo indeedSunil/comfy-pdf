@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import {
   APP_ANNOT_PREFIX,
@@ -745,4 +745,41 @@ describe('custom font encodings', () => {
     const encoding = saved.catalog.lookup(PDFName.of('Fixture'), PDFDict);
     expect(encoding.lookup(PDFName.of('Differences'), PDFArray).get(1).toString()).toBe('/T_h');
   });
+});
+
+it('keeps long rich text in one /FreeText, renders styled spans and wraps long tokens', async () => {
+  const style = {
+    fontFamily: 'sans' as const, fontSize: 14, color: '#000000',
+    bold: false, italic: false, underline: false,
+  };
+  const text = 'Hello world\n' + 'x'.repeat(160000) + '\nनमस्ते 🌱';
+  const annot: TextAnnotation = {
+    id: 'rich', type: 'text', createdByApp: true, pageIndex: 0,
+    x: 20, y: 600, width: 180, text, ...style,
+    runs: [
+      { end: 6, style },
+      { end: 11, style: { ...style, bold: true, italic: true, underline: true, color: '#FF0000', fontSize: 18 } },
+      { end: text.length, style },
+    ],
+  };
+  const saved = await writeAnnotationsToPdf(await createPdfWithLink(), [annot]);
+  const read = await readAnnotationsFromPdf(saved);
+  expect(read).toMatchObject([annot]);
+  const twice = await writeAnnotationsToPdf(saved, read);
+  expect(await readAnnotationsFromPdf(twice)).toMatchObject([annot]);
+  const pdf = await PDFDocument.load(twice);
+  expect(getPageAnnotSubtypesAndNames(pdf, 0).map(a => a.subtype)).toEqual(['Link', 'FreeText']);
+  const entry = pdf.getPage(0).node.Annots()!.lookup(1, PDFDict);
+  const ap = entry.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N'));
+  if (!(ap instanceof PDFRawStream)) throw new Error('Expected appearance stream');
+  const stream = new TextDecoder().decode(decodePDFRawStream(ap).decode());
+  expect(stream).toContain('/F1 14 Tf 0 0 0 rg');
+  expect(stream).toContain('/F2 18 Tf 1 0 0 rg');
+  expect(stream).toContain('1 0 0 RG');
+  expect(stream.match(/Tj ET/g)!.length).toBeGreaterThan(10);
+  expect(stream.length).toBeLessThan(10000);
+  expect(ap.dict.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict).keys()).toHaveLength(2);
+
+  const margin = { ...annot, x: -190 };
+  expect(await readAnnotationsFromPdf(await writeAnnotationsToPdf(saved, [margin]))).toMatchObject([margin]);
 });

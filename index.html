@@ -7,10 +7,18 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; img-src 'self' blob: data:; connect-src 'self' blob: data: ipc: http://ipc.localhost https://ipc.localhost; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none';"
     />
+    <link rel="icon" href="/src/folio.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/index.css" />
     <title>Folio PDF</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="app-splash">
+        <img src="/src/folio.svg" width="72" height="72" alt="" />
+        <span>Folio PDF</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

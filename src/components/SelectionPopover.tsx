@@ -114,7 +114,7 @@ export function SelectionPopover({
           title="Copy selected text"
           onClick={() => void handleCopy()}
         >
-          {copied ? <Check size={14} color="#6ee7b7" /> : <Copy size={14} />}
+          {copied ? <Check size={14} color="var(--saved)" /> : <Copy size={14} />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       ) : (

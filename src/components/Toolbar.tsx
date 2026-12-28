@@ -1,28 +1,29 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Bold,
+  BookOpen,
   ChevronDown,
   Circle,
+  Compass,
+  Ellipsis,
   Eraser,
-  EyeOff,
+  EyeClosed,
   FolderOpen,
   Highlighter,
-  ImagePlus,
+  Image,
   Italic,
-  Maximize2,
-  Minimize2,
+  MessageSquareText,
   Minus,
-  Moon,
-  MoreHorizontal,
+  MoonStar,
   MousePointer2,
-  PanelLeft,
-  PenTool,
+  MoveHorizontal,
+  PenLine,
   Redo2,
   Save,
   SaveAll,
+  Shrink,
   Square,
-  StickyNote,
-  Sun,
+  SunMedium,
   Type,
   Underline,
   Undo2,
@@ -79,6 +80,7 @@ interface ToolbarProps {
   canRedo: boolean;
   spoilerCount: number;
   spoilersVisible: boolean;
+  onStartTour: () => void;
   onOpen: () => void;
   onSaveInPlace: () => void;
   onSaveAs: () => void;
@@ -164,6 +166,7 @@ export function Toolbar({
   canRedo,
   spoilerCount,
   spoilersVisible,
+  onStartTour,
   onOpen,
   onSaveInPlace,
   onSaveAs,
@@ -213,6 +216,10 @@ export function Toolbar({
   }, [currentPage]);
 
   useEffect(() => {
+    if (!hasDocument && openFlyout === 'spoiler') setOpenFlyout(null);
+  }, [hasDocument, openFlyout]);
+
+  useEffect(() => {
     if (!openFlyout) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -260,7 +267,7 @@ export function Toolbar({
             title="Chapters & Document Info Sidebar (Ctrl+B)"
             aria-label="Toggle chapters and document info sidebar"
           >
-            <PanelLeft size={16} />
+            <BookOpen size={16} />
           </button>
         )}
 
@@ -294,7 +301,7 @@ export function Toolbar({
 
       {/* Center: Page jump & zoom + Enlarge/Restore toggle */}
       {hasDocument ? (
-        <div className="toolbar-group toolbar-nav">
+        <div className="toolbar-group toolbar-nav" data-tour="navigation">
           <form className="page-jump" onSubmit={handlePageSubmit}>
             <input
               aria-label="Current page"
@@ -360,7 +367,7 @@ export function Toolbar({
             title={isFitWidth ? 'Restore original zoom size' : 'Enlarge to fit page width'}
             aria-label={isFitWidth ? 'Restore original zoom' : 'Enlarge to fit width'}
           >
-            {isFitWidth ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            {isFitWidth ? <Shrink size={16} /> : <MoveHorizontal size={16} />}
           </button>
         </div>
       ) : (
@@ -382,11 +389,11 @@ export function Toolbar({
               }}
               title="Select Text (V)"
             >
-              <MousePointer2 size={15} />
+              <MousePointer2 size={16} fill="currentColor" />
               <span className="btn-label">Select</span>
             </button>
 
-            <div className="tool-split" ref={highlightFlyoutRef}>
+            <div className="tool-split" ref={highlightFlyoutRef} data-tour="highlight">
               <button
                 type="button"
                 className={`icon-btn ${toolMode === 'highlight' ? 'active' : ''}`}
@@ -397,7 +404,7 @@ export function Toolbar({
                 title="Text-Snapped Highlight (H)"
               >
                 <span className="highlight-btn-inner">
-                  <Highlighter size={15} />
+                  <Highlighter size={16} />
                   <span
                     className="highlight-color-bar"
                     style={{ backgroundColor: highlightColor }}
@@ -455,7 +462,7 @@ export function Toolbar({
                 title="Draw Wet Ink (D)"
               >
                 <span className="highlight-btn-inner">
-                  <PenTool size={15} />
+                  <PenLine size={16} />
                   <span
                     className="highlight-color-bar"
                     style={{ backgroundColor: inkColor }}
@@ -528,7 +535,7 @@ export function Toolbar({
               )}
             </div>
 
-            <div className="tool-split" ref={textFlyoutRef}>
+            <div className="tool-split" ref={textFlyoutRef} data-tour="text">
               <button
                 type="button"
                 className={`icon-btn ${toolMode === 'text' ? 'active' : ''}`}
@@ -539,7 +546,7 @@ export function Toolbar({
                 title="Add Text (T)"
               >
                 <span className="highlight-btn-inner">
-                  <Type size={15} />
+                  <Type size={16} />
                   <span
                     className="highlight-color-bar"
                     style={{ backgroundColor: textStyle.color }}
@@ -590,6 +597,9 @@ export function Toolbar({
                           onToolModeChange('text');
                         }}
                       >
+                        {!TEXT_FONT_SIZES.includes(textStyle.fontSize) && (
+                          <option value={textStyle.fontSize}>{textStyle.fontSize}pt</option>
+                        )}
                         {TEXT_FONT_SIZES.map((sz) => (
                           <option key={sz} value={sz}>
                             {sz}pt
@@ -660,7 +670,7 @@ export function Toolbar({
               )}
             </div>
 
-            <div className="tool-split" ref={shapeFlyoutRef}>
+            <div className="tool-split" ref={shapeFlyoutRef} data-tour="shapes">
               <button
                 type="button"
                 className={`icon-btn ${toolMode === 'shape' ? 'active' : ''}`}
@@ -672,11 +682,11 @@ export function Toolbar({
               >
                 <span className="highlight-btn-inner">
                   {shapeStyle.kind === 'rect' ? (
-                    <Square size={15} />
+                    <Square size={16} />
                   ) : shapeStyle.kind === 'circle' ? (
-                    <Circle size={15} />
+                    <Circle size={16} />
                   ) : (
-                    <Minus size={15} />
+                    <Minus size={16} />
                   )}
                   <span
                     className="highlight-color-bar"
@@ -843,7 +853,7 @@ export function Toolbar({
               )}
             </div>
 
-            <div className="tool-split" ref={noteFlyoutRef}>
+            <div className="tool-split" ref={noteFlyoutRef} data-tour="note">
               <button
                 type="button"
                 className={`icon-btn ${toolMode === 'note' ? 'active' : ''}`}
@@ -854,7 +864,7 @@ export function Toolbar({
                 title="Add Sticky Note (N)"
               >
                 <span className="highlight-btn-inner">
-                  <StickyNote size={15} />
+                  <MessageSquareText size={16} />
                   <span
                     className="highlight-color-bar"
                     style={{ backgroundColor: noteColor }}
@@ -909,7 +919,7 @@ export function Toolbar({
               disabled={!hasDocument}
               title="Insert Image (I) — or paste (Ctrl+V) / drop an image"
             >
-              <ImagePlus size={15} />
+              <Image size={16} />
               <span className="btn-label">Image</span>
             </button>
 
@@ -927,7 +937,7 @@ export function Toolbar({
                     : 'Partial Eraser — erases part-by-part (E)'
                 }
               >
-                <Eraser size={15} />
+                <Eraser size={16} />
                 <span className="btn-label">
                   {eraserMode === 'partial' ? 'Part Erase' : 'Erase'}
                 </span>
@@ -1021,7 +1031,7 @@ export function Toolbar({
                     : 'Show / Hide Spoiler Covers (Ctrl+Alt+H)'
                 }
               >
-                <EyeOff size={15} />
+                <EyeClosed size={16} />
                 <span className="btn-label">Cover</span>
               </button>
 
@@ -1107,7 +1117,7 @@ export function Toolbar({
               disabled={!canUndo}
               title="Undo (Ctrl+Z)"
             >
-              <Undo2 size={15} />
+              <Undo2 size={16} />
             </button>
 
             <button
@@ -1117,7 +1127,7 @@ export function Toolbar({
               disabled={!canRedo}
               title="Redo (Ctrl+Y)"
             >
-              <Redo2 size={15} />
+              <Redo2 size={16} />
             </button>
           </>
         )}
@@ -1130,7 +1140,7 @@ export function Toolbar({
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
         >
-          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          {theme === 'dark' ? <SunMedium size={16} /> : <MoonStar size={16} />}
         </button>
 
         {/* More / Settings Menu (Autosave status, Save As, Top vs Bottom Floating Dock) */}
@@ -1138,11 +1148,12 @@ export function Toolbar({
           <button
             type="button"
             className="icon-btn menu-trigger-btn"
+            data-tour="options"
             aria-label="More options and save status"
             title="Save status, Autosave & Toolbar position"
             onClick={() => setOpenFlyout((prev) => (prev === 'menu' ? null : 'menu'))}
           >
-            <MoreHorizontal size={16} />
+            <Ellipsis size={16} />
             {hasDocument && saveStatus !== 'idle' && (
               <span className={`menu-status-dot ${saveStatus}`} />
             )}
@@ -1188,6 +1199,20 @@ export function Toolbar({
                   </div>
                 </>
               )}
+
+              <div className="flyout-section">
+                <button
+                  type="button"
+                  className="menu-action-item"
+                  onClick={() => {
+                    setOpenFlyout(null);
+                    onStartTour();
+                  }}
+                >
+                  <Compass size={16} />
+                  Start tour
+                </button>
+              </div>
 
               <div className="flyout-section">
                 <div className="flyout-label">Toolbar layout</div>

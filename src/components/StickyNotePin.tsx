@@ -4,7 +4,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { StickyNote, Trash2, X } from 'lucide-react';
+import { GripVertical, MessageSquareText, Trash2, X } from 'lucide-react';
+import { useAnnotationPopover } from './useAnnotationPopover';
 import { pdfToScreen } from '../core/coords';
 import { NOTE_COLORS, type NoteAnnotation } from '../types/annotations';
 
@@ -20,6 +21,7 @@ interface StickyNotePinProps {
   onClose: () => void;
   onUpdate: (id: string, patch: Partial<NoteAnnotation>) => void;
   onDelete: (id: string) => void;
+  onDrawingStateChange: (active: boolean) => void;
 }
 
 export function StickyNotePin({
@@ -34,6 +36,7 @@ export function StickyNotePin({
   onClose,
   onUpdate,
   onDelete,
+  onDrawingStateChange,
 }: StickyNotePinProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [dragOffsetPx, setDragOffsetPx] = useState<{ dx: number; dy: number } | null>(null);
@@ -42,13 +45,20 @@ export function StickyNotePin({
     startClientX: number;
     startClientY: number;
     moved: boolean;
+    toggleOnClick: boolean;
   } | null>(null);
 
   const screenPos = pdfToScreen(annot.x, annot.y, pageHeightPt, zoom);
   const leftPx = screenPos.x + (dragOffsetPx?.dx ?? 0);
   const topPx = screenPos.y + (dragOffsetPx?.dy ?? 0);
-  const pageRightPx = (pageWidthPt + marginPt) * zoom;
-  const openLeft = leftPx > pageRightPx - 245;
+  const cardRef = useAnnotationPopover(isOpen, false, dragOffsetPx !== null);
+
+  useEffect(() => () => {
+    if (!dragStartRef.current) return;
+    dragStartRef.current = null;
+    setDragOffsetPx(null);
+    onDrawingStateChange(false);
+  }, [interactive, isOpen, onDrawingStateChange]);
 
   useEffect(() => {
     if (isOpen && textareaRef.current) {
@@ -56,8 +66,9 @@ export function StickyNotePin({
     }
   }, [isOpen]);
 
-  const handlePinPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || !interactive) return;
+  const beginDrag = (e: ReactPointerEvent<HTMLElement>, toggleOnClick: boolean) => {
+    if (e.button !== 0 || !interactive || dragStartRef.current) return;
+    if (!toggleOnClick && (e.target as Element).closest('button')) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -66,42 +77,48 @@ export function StickyNotePin({
       startClientX: e.clientX,
       startClientY: e.clientY,
       moved: false,
+      toggleOnClick,
     };
-    setDragOffsetPx({ dx: 0, dy: 0 });
+    onDrawingStateChange(true);
   };
 
-  const handlePinPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const moveDrag = (e: ReactPointerEvent<HTMLElement>) => {
     const start = dragStartRef.current;
     if (!start || start.pointerId !== e.pointerId) return;
     const dx = e.clientX - start.startClientX;
     const dy = e.clientY - start.startClientY;
-    if (Math.hypot(dx, dy) > 4) {
-      start.moved = true;
-    }
+    if (!start.moved && Math.hypot(dx, dy) <= 4) return;
+    start.moved = true;
     setDragOffsetPx({ dx, dy });
   };
 
-  const handlePinPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const endDrag = (e: ReactPointerEvent<HTMLElement>, cancelled = false) => {
     const start = dragStartRef.current;
     if (!start || start.pointerId !== e.pointerId) return;
+    dragStartRef.current = null;
+    setDragOffsetPx(null);
+    onDrawingStateChange(false);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    if (cancelled) return;
     const dxPt = (e.clientX - start.startClientX) / zoom;
     const dyPt = (e.clientY - start.startClientY) / zoom;
-    const wasMoved = start.moved;
-    dragStartRef.current = null;
-    setDragOffsetPx(null);
-
-    if (wasMoved) {
+    if (start.moved || Math.hypot(dxPt, dyPt) * zoom > 4) {
       const nextX = Math.max(-marginPt + 4, Math.min(pageWidthPt + marginPt - 28, annot.x + dxPt));
       const nextY = Math.max(28, Math.min(pageHeightPt - 4, annot.y - dyPt));
-      onUpdate(annot.id, { x: nextX, y: nextY });
-    } else if (isOpen) {
-      onClose();
-    } else {
-      onOpen(annot.id);
+      if (nextX !== annot.x || nextY !== annot.y) onUpdate(annot.id, { x: nextX, y: nextY });
+    } else if (start.toggleOnClick) {
+      if (isOpen) onClose();
+      else onOpen(annot.id);
     }
+  };
+
+  const dragEvents = {
+    onPointerMove: moveDrag,
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => endDrag(e),
+    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => endDrag(e, true),
+    onLostPointerCapture: (e: ReactPointerEvent<HTMLElement>) => endDrag(e, true),
   };
 
   return (
@@ -121,20 +138,28 @@ export function StickyNotePin({
         style={{ backgroundColor: annot.color }}
         title={annot.text ? annot.text : 'Sticky Note (click to edit, drag to move)'}
         aria-label="Sticky note"
-        onPointerDown={handlePinPointerDown}
-        onPointerMove={handlePinPointerMove}
-        onPointerUp={handlePinPointerUp}
-        onPointerCancel={handlePinPointerUp}
+        aria-expanded={isOpen}
+        onPointerDown={(e) => beginDrag(e, true)}
+        {...dragEvents}
+        onClick={(e) => {
+          if (e.detail === 0) {
+            if (isOpen) onClose();
+            else onOpen(annot.id);
+          }
+        }}
       >
-        <StickyNote size={14} color="#1f2328" />
+        <MessageSquareText size={16} />
       </button>
 
       {isOpen && (
-        <div
-          className={`sticky-note-card ${openLeft ? 'align-left' : ''}`}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <div className="sticky-note-header" style={{ backgroundColor: annot.color }}>
+        <div ref={cardRef} className="sticky-note-card">
+          <div
+            className="sticky-note-header"
+            title="Drag to move note"
+            onPointerDown={(e) => beginDrag(e, false)}
+            {...dragEvents}
+          >
+            <GripVertical size={16} aria-hidden="true" />
             <div className="fmt-swatches">
               {NOTE_COLORS.map((swatch) => (
                 <button
@@ -154,11 +179,11 @@ export function StickyNotePin({
             <div className="sticky-note-actions">
               <button
                 type="button"
-                className="sticky-icon-btn"
+                className="sticky-icon-btn danger"
                 title="Delete note"
                 onClick={() => onDelete(annot.id)}
               >
-                <Trash2 size={13} />
+                <Trash2 size={15} />
               </button>
               <button
                 type="button"
@@ -166,7 +191,7 @@ export function StickyNotePin({
                 title="Close note"
                 onClick={onClose}
               >
-                <X size={14} />
+                <X size={16} />
               </button>
             </div>
           </div>
@@ -174,6 +199,7 @@ export function StickyNotePin({
           <textarea
             ref={textareaRef}
             className="sticky-note-textarea"
+            aria-label="Note text"
             placeholder="Write a sticky note…"
             value={annot.text}
             rows={4}

@@ -4,6 +4,7 @@ import {
   PDFDict,
   PDFDocument,
   PDFFont,
+  pdfDocEncodingDecode,
   PDFHexString,
   PDFName,
   PDFNumber,
@@ -27,7 +28,9 @@ import type {
   ShapeKind,
   TextAnnotation,
   TextFontFamily,
+  TextStyleConfig,
 } from '../types/annotations';
+import { readTextRuns, textRuns } from './textRuns';
 import { normalizeFontNames } from './pdfFontNames';
 import { isMarginAnnotation } from './annotationData';
 import { base64ToBytes, bytesToBase64 } from './base64';
@@ -88,7 +91,16 @@ export function pdfRgbToHex(rgb: number[]): string {
 function readTextValue(val: unknown): string | undefined {
   if (!val) return undefined;
   if (val instanceof PDFString || val instanceof PDFHexString) {
-    return val.decodeText();
+    // pdf-lib spreads the entire decoded string onto the JS call stack.
+    if (val.asString().length < 16384) return val.decodeText();
+    const bytes = val.asBytes();
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+    const parts: string[] = [];
+    for (let i = 0; i < bytes.length; i += 8192) {
+      parts.push(pdfDocEncodingDecode(bytes.subarray(i, i + 8192)));
+    }
+    return parts.join('');
   }
   if (val instanceof PDFName) {
     return val.decodeText();
@@ -382,6 +394,15 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
           pdfName: nm,
           sourceKey,
         };
+        const formatting = pdfDoc.context.lookup(entry.get(PDFName.of('EFTextRuns')));
+        if (createdByApp && formatting instanceof PDFRawStream) {
+          try {
+            const bytes = decodePDFRawStream(formatting).decode();
+            textAnnot.runs = readTextRuns(contents, JSON.parse(new TextDecoder().decode(bytes)));
+          } catch {
+            // Fall back to the standard /DS and /Contents on malformed private data.
+          }
+        }
         annotations.push(textAnnot);
       } else if (subtype === 'Square' || subtype === 'Circle' || subtype === 'Line') {
         const rect = readNumberArray(pdfDoc, entry.get(PDFName.of('Rect')));
@@ -542,6 +563,7 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
         if (parsed?.version === 1 && Array.isArray(parsed.annotations)) {
           for (const item of parsed.annotations) {
             if (validMarginItem(item, pages.length)) {
+              if (item.type === 'text') item.runs = readTextRuns(item.text, item.runs);
               annotations.push({ ...item, createdByApp: true });
             }
           }
@@ -705,10 +727,6 @@ function createInkAppearanceRef(
   return pdfDoc.context.register(apStream);
 }
 
-function sanitizeWinAnsi(text: string): string {
-  return text.replace(/[^\x20-\x7e\xa0-\xff\n]/g, '?');
-}
-
 function pickStandardFont(
   family: TextFontFamily,
   bold: boolean,
@@ -732,97 +750,99 @@ function pickStandardFont(
   return StandardFonts.Helvetica;
 }
 
-function wrapTextToWidth(
-  text: string,
-  font: PDFFont,
-  fontSize: number,
-  maxWidth: number
-): string[] {
-  const safeText = sanitizeWinAnsi(text);
-  const rawParagraphs = safeText.split(/\r?\n/);
-  const lines: string[] = [];
-
-  for (const para of rawParagraphs) {
-    if (!para) {
-      lines.push('');
-      continue;
-    }
-    const words = para.split(' ');
-    let current = '';
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth || !current) {
-        current = candidate;
-      } else {
-        lines.push(current);
-        current = word;
-      }
-    }
-    lines.push(current);
-  }
-
-  return lines.length > 0 ? lines : [''];
-}
-
-function createTextAppearanceRef(
+async function createTextAppearanceRef(
   pdfDoc: PDFDocument,
   annot: TextAnnotation,
-  font: PDFFont,
-  rgb: [number, number, number]
-): { rect: PdfRect; apRef: PDFRef } {
-  const paddingX = 4;
-  const paddingY = 3;
-  const boxWidth = Math.max(60, annot.width);
-  const lines = wrapTextToWidth(annot.text, font, annot.fontSize, boxWidth - paddingX * 2);
-  const lineHeight = annot.fontSize * 1.32;
-  const boxHeight = Math.max(lineHeight + paddingY * 2, lines.length * lineHeight + paddingY * 2);
-
+  getFont: (font: StandardFonts) => Promise<PDFFont>
+): Promise<{ rect: PdfRect; apRef: PDFRef }> {
   const minX = fmtNum(annot.x);
   const maxY = fmtNum(annot.y);
-  const minY = fmtNum(Math.max(0, maxY - boxHeight));
-  const maxX = fmtNum(minX + boxWidth);
-  const rect: PdfRect = [minX, minY, maxX, maxY];
+  const boxWidth = Math.max(60, annot.width);
+  const maxWidth = boxWidth - 8;
+  const cmds = ['q'];
+  const fonts: Record<string, PDFRef> = {};
+  const names = new Map<StandardFonts, string>();
+  // All available text faces share WinAnsi. Keep supported punctuation (e.g. smart quotes).
+  let supported: Set<number> | undefined;
+  let top = maxY - 3;
 
-  const cmds: string[] = ['q'];
-  let baselineY = maxY - paddingY - annot.fontSize * 0.88;
+  // Only lay out visible lines. /Contents and /EFTextRuns keep all overflow
+  // editable, even for a paste much longer than the page.
+  type Glyph = { char: string; width: number; style: TextStyleConfig; font: PDFFont; name: string };
+  let line: Glyph[] = [];
+  let width = 0;
+  let lastBreak = 0;
+  function flush(count = line.length) {
+    const visible = line.splice(0, count);
+    let size = annot.fontSize;
+    for (const glyph of visible) size = Math.max(size, glyph.style.fontSize);
+    const baseline = top - size;
+    top -= size * 1.32;
+    if (baseline < 0) return;
 
-  for (const line of lines) {
-    if (line.length > 0) {
-      const encoded = font.encodeText(line).toString();
-      const tx = fmtNum(minX + paddingX);
-      const ty = fmtNum(baselineY);
-      cmds.push(
-        `BT /F1 ${fmtNum(annot.fontSize)} Tf ${rgb[0]} ${rgb[1]} ${rgb[2]} rg ${tx} ${ty} Td ${encoded} Tj ET`
-      );
-
-      if (annot.underline) {
-        const lineWidth = Math.min(
-          boxWidth - paddingX * 2,
-          font.widthOfTextAtSize(line, annot.fontSize)
-        );
-        const uy = fmtNum(baselineY - Math.max(1.2, annot.fontSize * 0.12));
-        const uw = fmtNum(Math.max(0.7, annot.fontSize * 0.06));
-        cmds.push(
-          `${rgb[0]} ${rgb[1]} ${rgb[2]} RG ${uw} w ${tx} ${uy} m ${fmtNum(tx + lineWidth)} ${uy} l S`
-        );
+    let x = minX + 4;
+    for (let i = 0; i < visible.length;) {
+      const { font, style, name } = visible[i];
+      const { fontSize } = style;
+      const color = hexToPdfRgb(style.color).join(' ');
+      const start = x;
+      let text = '';
+      while (i < visible.length && visible[i].style === style) {
+        const glyph = visible[i++];
+        text += glyph.char;
+        x += glyph.width;
+      }
+      const encoded = font.encodeText(text).toString();
+      cmds.push(`BT /${name} ${fmtNum(fontSize)} Tf ${color} rg ${fmtNum(start)} ${fmtNum(baseline)} Td ${encoded} Tj ET`);
+      if (style.underline) {
+        const y = fmtNum(baseline - Math.max(1.2, fontSize * 0.12));
+        const stroke = fmtNum(Math.max(0.7, fontSize * 0.06));
+        cmds.push(`${color} RG ${stroke} w ${fmtNum(start)} ${y} m ${fmtNum(x)} ${y} l S`);
       }
     }
-    baselineY -= lineHeight;
+    width = line.reduce((sum, glyph) => sum + glyph.width, 0);
+    lastBreak = 0;
   }
+
+  let start = 0;
+  for (const { end, style } of textRuns(annot)) {
+    if (top <= 0) break;
+    const face = pickStandardFont(style.fontFamily, style.bold, style.italic);
+    const font = await getFont(face);
+    const name = names.get(face) ?? `F${names.size + 1}`;
+    names.set(face, name);
+    fonts[name] = font.ref;
+    supported ??= new Set(font.getCharacterSet());
+    const widths = new Map<string, number>();
+    for (let i = start; i < end && top > 0; i++) {
+      const raw = annot.text[i];
+      if (raw === '\r' || raw === '\n') {
+        if (raw !== '\n' || annot.text[i - 1] !== '\r') flush();
+        continue;
+      }
+      const cp = annot.text.codePointAt(i)!;
+      if (cp > 0xffff) i++;
+      const char = raw === '\t' ? '    ' : supported.has(cp) ? raw : '?';
+      const w = widths.get(char) ?? font.widthOfTextAtSize(char, style.fontSize);
+      widths.set(char, w);
+      if (width + w > maxWidth && line.length) {
+        flush(lastBreak || line.length);
+        if (width + w > maxWidth && line.length) flush();
+      }
+      line.push({ char, width: w, style, font, name });
+      width += w;
+      if (raw === ' ' || raw === '\t') lastBreak = line.length;
+    }
+    start = end;
+  }
+  if (top > 0) flush();
   cmds.push('Q');
 
+  const rect: PdfRect = [minX, fmtNum(Math.max(0, top - 3)), fmtNum(minX + boxWidth), maxY];
   const apStream = pdfDoc.context.flateStream(cmds.join('\n'), {
-    Type: 'XObject',
-    Subtype: 'Form',
-    FormType: 1,
-    BBox: rect,
-    Resources: {
-      Font: {
-        F1: font.ref,
-      },
-    },
+    Type: 'XObject', Subtype: 'Form', FormType: 1, BBox: rect,
+    Resources: { Font: fonts },
   });
-
   return { rect, apRef: pdfDoc.context.register(apStream) };
 }
 
@@ -981,12 +1001,7 @@ export async function writeAnnotationsToPdf(
 
   const modDateStr = formatPdfDate();
   const embeddedFontCache = new Map<StandardFonts, PDFFont>();
-  const getEmbeddedFont = async (
-    family: TextFontFamily,
-    bold: boolean,
-    italic: boolean
-  ): Promise<PDFFont> => {
-    const key = pickStandardFont(family, bold, italic);
+  const getEmbeddedFont = async (key: StandardFonts): Promise<PDFFont> => {
     const cached = embeddedFontCache.get(key);
     if (cached) return cached;
     const embedded = await pdfDoc.embedFont(key);
@@ -1054,8 +1069,7 @@ export async function writeAnnotationsToPdf(
         keptRefs.push(ref);
       } else if (annot.type === 'text') {
         if (!annot.text.trim()) continue;
-        const font = await getEmbeddedFont(annot.fontFamily, annot.bold, annot.italic);
-        const { rect, apRef } = createTextAppearanceRef(pdfDoc, annot, font, rgb);
+        const { rect, apRef } = await createTextAppearanceRef(pdfDoc, annot, getEmbeddedFont);
 
         const dsFamily =
           annot.fontFamily === 'serif'
@@ -1089,6 +1103,10 @@ export async function writeAnnotationsToPdf(
           AP: { N: apRef },
         });
 
+        if (annot.runs?.length) {
+          const bytes = new TextEncoder().encode(JSON.stringify(annot.runs));
+          textDict.set(PDFName.of('EFTextRuns'), pdfDoc.context.register(pdfDoc.context.flateStream(bytes)));
+        }
         const ref = pdfDoc.context.register(textDict);
         keptRefs.push(ref);
       } else if (annot.type === 'shape') {

@@ -103,6 +103,11 @@
 - [x] Chromium & Firefox Manifest V3 extensions (`extension/`, `scripts/build-extensions.mjs`) with toolbar launch & context-menu PDF opener (`?src=`)
 - [x] Cross-platform GitHub Actions workflows (`ci.yml`, `pages.yml`, `release.yml` for Windows/macOS/Linux + web/extensions)
 - [x] GPL-3.0-only `LICENSE`, `CONTRIBUTING.md`, `docs/HOSTING_AND_PUBLISHING.md`, and updated `README.md`
+- [x] Apply shared monochrome light and dark styles to tabs, top and bottom docks, panels, menus and dialogs while preserving document and annotation colors.
+- [x] Use the folded F on launch and across app icons, bundle Geist Sans, animate page loading and keep saved spoiler covers off the welcome screen.
+- [x] Add an optional first-use tour, restyle sticky notes and text editing, restore font and size menus, and support dragging edited notes and shapes in Select mode.
+- [x] Lock shapes and text until clicked. Add a focus outline, toolbar grip and width control for text boxes.
+- [x] Support scrollable multiline paste, selection-only formatting, caret styles, overflow notices and rich `/FreeText` round trips on pages and in margins.
 
 ## Future Enhancements
 - [ ] Ctrl+F text search highlight and sidebar page thumbnails

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <rect x="5" y="5" width="118" height="118" rx="29" fill="#18181b" stroke="#3f3f46" stroke-width="2"/>
+  <!-- A folded sheet forms the stem and the two leaves of the F. -->
+  <path fill="#a1a1aa" d="M32 44 55 27v62l-23 17z"/>
+  <path fill="#71717a" d="M32 44 55 27v29z"/>
+  <path fill="#fff" d="M32 44 55 23h48L80 44z"/>
+  <path fill="#fafafa" d="M32 78 55 57h35L67 78z"/>
+  <path fill="#e4e4e7" d="M32 78h23v11l-23 17z"/>
+</svg>

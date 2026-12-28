@@ -271,11 +271,26 @@ export function PdfViewport({
       if (id) {
         setSelectedShapeId(null);
         setSelectedImageId(null);
+        setOpenNoteId(null);
+        setPopover(null);
       }
       setSelectedTextId(id);
     },
     [onDeleteText]
   );
+
+  useEffect(() => {
+    if (!selectedTextId && !selectedShapeId) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || containerRef.current?.contains(target) ||
+          target.closest('.modal-backdrop')) return;
+      handleSelectText(null);
+      setSelectedShapeId(null);
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [selectedTextId, selectedShapeId, handleSelectText]);
 
   const handleDeleteTextById = useCallback(
     (id: string) => {
@@ -303,8 +318,14 @@ export function PdfViewport({
   );
 
   const handleOpenNoteById = useCallback((id: string | null) => {
+    if (id) {
+      setSelectedShapeId(null);
+      setSelectedImageId(null);
+      handleSelectText(null);
+      setPopover(null);
+    }
     setOpenNoteId(id);
-  }, []);
+  }, [handleSelectText]);
 
   const handleDeleteNoteById = useCallback(
     (id: string) => {
@@ -317,10 +338,12 @@ export function PdfViewport({
   const handleSelectShapeById = useCallback((id: string | null) => {
     if (id) {
       setSelectedImageId(null);
-      setSelectedTextId(null);
+      handleSelectText(null);
+      setOpenNoteId(null);
+      setPopover(null);
     }
     setSelectedShapeId(id);
-  }, []);
+  }, [handleSelectText]);
 
   const handleDeleteShapeById = useCallback(
     (id: string) => {
@@ -361,13 +384,13 @@ export function PdfViewport({
       setSelectedShapeId(null);
       setSelectedImageId(null);
     }
+    if (toolMode !== 'select' && toolMode !== 'text') handleSelectText(null);
     if (toolMode === 'ink' || toolMode === 'shape' || toolMode === 'eraser') {
       setPopover(null);
-      setSelectedTextId(null);
       setOpenNoteId(null);
       window.getSelection()?.removeAllRanges();
     }
-  }, [toolMode]);
+  }, [toolMode, handleSelectText]);
 
   useEffect(() => {
     if (imageSelectionRequest) {
@@ -823,6 +846,7 @@ export function PdfViewport({
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
 
+    if (sel.anchorNode?.parentElement?.closest('.text-annot-box')) return null;
     const text = sel.toString().trim();
     if (!text) return null;
 
@@ -942,16 +966,11 @@ export function PdfViewport({
   };
 
   const handleMouseDown = () => {
+    setSelectedShapeId(null);
     setPopover(null);
     setOpenNoteId(null);
     setSelectedImageId(null);
-    if (selectedTextId) {
-      const target = annotations.find((a) => a.id === selectedTextId);
-      if (target && target.type === 'text' && !target.text.trim()) {
-        onDeleteText(target.id);
-      }
-      setSelectedTextId(null);
-    }
+    handleSelectText(null);
   };
 
   const handleSelectExistingHighlight = useCallback(
