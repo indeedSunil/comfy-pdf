@@ -26,10 +26,10 @@ This guide explains **what to push to GitHub**, how to host the **web version**,
 - `.env`, `.env.*`, `*.tmp`, `.DS_Store`
 
 ### First Push to GitHub
-Create an empty repository named **`folio-pdf`** on GitHub (do not initialize with a README or license), then run:
+Create an empty repository named **`comfy-pdf`** on GitHub (do not initialize with a README or license), then run:
 
 ```bash
-git remote add origin https://github.com/indeedSunil/folio-pdf.git
+git remote add origin https://github.com/indeedSunil/comfy-pdf.git
 git push -u origin master
 ```
 
@@ -47,7 +47,7 @@ The web build is a static site (`dist/`) that runs **100% client-side** in the b
 3. Under **Build and deployment → Source**, choose **GitHub Actions**.
 4. Push to `master`/`main` (or trigger **Actions → Deploy Web App to GitHub Pages → Run workflow**).
 5. Your app will be live at:
-   `https://<your-username>.github.io/folio-pdf/`
+   `https://<your-username>.github.io/comfy-pdf/`
 
 ### Option B: Cloudflare Pages / Vercel / Netlify
 Connect your GitHub repository and use:

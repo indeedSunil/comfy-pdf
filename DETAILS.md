@@ -2,6 +2,8 @@
 
 Read this file first in any new session. It is the single source of truth for file layout, invariants, coordinate math, and commands so you do not need to scan the whole repository.
 
+Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · [Live web app](https://comfypdf.indeedsunil.dev/)
+
 ## Goal & Core Principles
 - **Fast, Open-Source Multi-Platform PDF Editing UX (GPL-3.0):** Clean-room Tauri v2 (Linux/Windows/macOS) + Web + Chromium/Firefox MV3 extension + React + TypeScript PDF editor with:
   1. **Compositor-first focal zoom:** `Ctrl+Wheel` / trackpad pinch applies instant GPU CSS `transform: scale(...)` anchored at the cursor, then commits crisp hi-DPI rasterization after 140 ms settle.
@@ -123,5 +125,5 @@ Read this file first in any new session. It is the single source of truth for fi
 - [x] M7 editing update — Lock text and shapes until clicked, apply inline styles to selected text, support large multiline pastes and preserve mixed styles on repeated saves.
 - [x] M7 typography update — Custom point sizes, five new offline font families, embedded PDF text appearances and sticky note typography with independent defaults.
 - [x] M7 mobile web update — Per-tab viewport width measurement and automatic fit on narrow screens, safe-area insets, horizontally scrollable annotation tools, compact landscape dock, touch selection and tour positioning. Page coordinates and save formats are unchanged.
-- [x] M7 ComfyPDF release branding — Renamed the UI, packages, extension actions and release archives. Retained the original Tauri identifier, Firefox add-on ID, browser storage keys, PDF metadata keys and GitHub paths for compatibility.
+- [x] M7 ComfyPDF release branding — Renamed the UI, packages, extension actions and release archives. Retained the original Tauri identifier, Firefox add-on ID, browser storage keys and PDF metadata keys for compatibility.
 - [x] ComfyPDF v0.2.0 — Refreshed README screenshots, added email bug reports and synchronized package, Tauri, Cargo and extension versions for the tagged release.

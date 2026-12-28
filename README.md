@@ -7,12 +7,12 @@
 Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**, the **Web**, and **Chromium / Firefox**.
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/indeedSunil/folio-pdf?color=0ea5e9)](https://github.com/indeedSunil/folio-pdf/releases/latest)
-[![Live Web App](https://img.shields.io/badge/web-GitHub%20Pages-22c55e)](https://indeedsunil.github.io/folio-pdf/)
+[![Latest Release](https://img.shields.io/github/v/release/indeedSunil/comfy-pdf?color=0ea5e9)](https://github.com/indeedSunil/comfy-pdf/releases/latest)
+[![Live Web App](https://img.shields.io/badge/web-Open%20ComfyPDF-22c55e)](https://comfypdf.indeedsunil.dev/)
 [![Desktop: Tauri v2](https://img.shields.io/badge/desktop-Tauri%20v2-24C8DB.svg)](https://tauri.app/)
-[![Extensions: MV3](https://img.shields.io/badge/extensions-Chrome%20%7C%20Firefox%20MV3-8b5cf6.svg)](https://github.com/indeedSunil/folio-pdf/releases/latest)
+[![Extensions: MV3](https://img.shields.io/badge/extensions-Chrome%20%7C%20Firefox%20MV3-8b5cf6.svg)](https://github.com/indeedSunil/comfy-pdf/releases/latest)
 
-[Open ComfyPDF](https://indeedsunil.github.io/folio-pdf/) · [Download](https://github.com/indeedSunil/folio-pdf/releases/latest) · [Report a bug](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report)
+[Open ComfyPDF](https://comfypdf.indeedsunil.dev/) · [Download](https://github.com/indeedSunil/comfy-pdf/releases/latest) · [Report a bug](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report)
 
 <a href="docs/screenshots/hero-dark.png"><img src="docs/screenshots/hero-dark.png" alt="ComfyPDF in dark mode with a highlighted passage and a handwritten-style sticky note on a mountain field journal" width="960" /></a>
 
@@ -61,7 +61,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 ## On your phone
 
-Open the [web app](https://indeedsunil.github.io/folio-pdf/) and choose a PDF. Pages fit the screen as you rotate your phone. Swipe the tools sideways to reach more options.
+Open the [web app](https://comfypdf.indeedsunil.dev/) and choose a PDF. Pages fit the screen as you rotate your phone. Swipe the tools sideways to reach more options.
 
 <p align="center">
   <a href="docs/screenshots/mobile.png"><img src="docs/screenshots/mobile.png" alt="ComfyPDF on two phone-sized screens showing the welcome page and an open sticky note" width="680" /></a>
@@ -71,12 +71,12 @@ Open the [web app](https://indeedsunil.github.io/folio-pdf/) and choose a PDF. P
 
 | Platform | Download / Link |
 | :--- | :--- |
-| **Web App (instant, no install)** | [Open ComfyPDF](https://indeedsunil.github.io/folio-pdf/) |
-| **Linux** | [AppImage / `.deb` / `.rpm`](https://github.com/indeedSunil/folio-pdf/releases/latest) |
-| **Windows** | [`.exe` Installer / `.msi`](https://github.com/indeedSunil/folio-pdf/releases/latest) |
-| **macOS (Apple Silicon & Intel)** | [`.dmg` (`aarch64` / `x64`)](https://github.com/indeedSunil/folio-pdf/releases/latest) |
-| **Chromium Extension (MV3)** | [`comfypdf-chromium-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Chrome, Brave, Edge) |
-| **Firefox Extension (MV3)** | [`comfypdf-firefox-ext.zip`](https://github.com/indeedSunil/folio-pdf/releases/latest) (Firefox 140+) |
+| **Web App (instant, no install)** | [Open ComfyPDF](https://comfypdf.indeedsunil.dev/) |
+| **Linux** | [AppImage / `.deb` / `.rpm`](https://github.com/indeedSunil/comfy-pdf/releases/latest) |
+| **Windows** | [`.exe` Installer / `.msi`](https://github.com/indeedSunil/comfy-pdf/releases/latest) |
+| **macOS (Apple Silicon & Intel)** | [`.dmg` (`aarch64` / `x64`)](https://github.com/indeedSunil/comfy-pdf/releases/latest) |
+| **Chromium Extension (MV3)** | [`comfypdf-chromium-ext.zip`](https://github.com/indeedSunil/comfy-pdf/releases/latest) (Chrome, Brave, Edge) |
+| **Firefox Extension (MV3)** | [`comfypdf-firefox-ext.zip`](https://github.com/indeedSunil/comfy-pdf/releases/latest) (Firefox 140+) |
 
 ### Quick Linux AppImage Run
 ```bash
@@ -115,7 +115,7 @@ Requires **Node.js 22+** and **Rust** (`rustup`, or inside `./.toolchain/`). On 
 - **Fedora:** `sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel`
 
 ```bash
-git clone https://github.com/indeedSunil/folio-pdf.git comfypdf
+git clone https://github.com/indeedSunil/comfy-pdf.git comfypdf
 cd comfypdf
 npm install
 npm run gen-sample
