@@ -22,6 +22,7 @@ import {
 } from '../core/coords';
 import { decodeFileUriList, isTauriRuntime } from '../core/fileAdapter';
 import { isSupportedImageFile } from '../core/imageUtils';
+import type { FindMatch } from '../core/pdfSearch';
 import type { PageSizePt } from '../core/pdfLoader';
 import { isMarginAnnotation } from '../core/annotationData';
 import {
@@ -68,6 +69,7 @@ interface PdfViewportProps {
   noteColor: string;
   noteFont: FontSettings;
   annotations: Annotation[];
+  findMatch: FindMatch | null;
   jumpRequest: { tabId: string; page: number; seq: number } | null;
   imageSelectionRequest?: { id: string; seq: number } | null;
   onZoomChange: (nextZoom: number) => void;
@@ -171,6 +173,7 @@ export function PdfViewport({
   noteColor,
   noteFont,
   annotations,
+  findMatch,
   jumpRequest,
   imageSelectionRequest,
   onZoomChange,
@@ -632,6 +635,32 @@ export function PdfViewport({
     };
     syncVirtualWindow(el.scrollTop, el.clientHeight);
   }, [zoom, tabKey, pageLayout, syncVirtualWindow, clearStagePreviewTransform, stagePadding]);
+
+  // Bring distant pages into the virtual window first. Only scroll to the precise
+  // match once, even if zoom or scrolling later rebuilds the same text layer.
+  const pendingMatch = useRef<FindMatch | null>(null);
+  const revealMatch = useCallback((match: FindMatch, mark: HTMLElement) => {
+    const root = containerRef.current;
+    if (!root || pendingMatch.current !== match) return;
+    pendingMatch.current = null;
+    // scrollIntoView can also scroll the app shell, clipping the tab bar.
+    const viewport = root.getBoundingClientRect();
+    const rect = mark.getBoundingClientRect();
+    root.scrollTop += rect.top - viewport.top + (rect.height - root.clientHeight) / 2;
+    if (rect.left < viewport.left || rect.right > viewport.left + root.clientWidth) {
+      root.scrollLeft += rect.left - viewport.left + (rect.width - root.clientWidth) / 2;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    pendingMatch.current = findMatch;
+    const root = containerRef.current;
+    if (!root || !findMatch) return;
+    if (pageElementsRef.current.get(findMatch.page)?.querySelector('.textLayer')) return;
+    const layout = pageLayoutRef.current;
+    root.scrollTop = layout.padTop + layout.relTops[findMatch.page - 1];
+    syncVirtualWindowRef.current(root.scrollTop, root.clientHeight);
+  }, [findMatch]);
 
   useEffect(() => {
     if (!jumpRequest || jumpRequest.tabId !== tabKey) return;
@@ -1119,6 +1148,9 @@ export function PdfViewport({
             <PdfPageView
               key={`${tabKey}-${page.pageNumber}`}
               pdfDoc={pdfDoc}
+              findQuery={findMatch?.query ?? ''}
+              activeMatch={findMatch?.page === page.pageNumber ? findMatch : null}
+              onRevealMatch={revealMatch}
               pageNumber={page.pageNumber}
               widthPt={page.widthPt}
               heightPt={page.heightPt}
