@@ -135,3 +135,4 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - [x] ComfyPDF v0.2.0 — Refreshed README screenshots, added email bug reports and synchronized package, Tauri, Cargo and extension versions for the tagged release.
 - [x] ComfyPDF v0.2.1 — Removed the duplicate dock Open button, kept the tab + and welcome actions, moved theme selection into More, added the bug icon and updated the README screenshots.
 - [x] ComfyPDF v0.3.0 — Installable mobile and desktop web app, offline asset cache, autosave off by default and explicit choices persisted across launches. Ignore the old automatically written autosave field once on upgrade.
+- [x] ComfyPDF v0.4.0 — Find in PDF across virtualized pages with Ctrl/Cmd+F, temporary match highlights, and previous/next navigation.
