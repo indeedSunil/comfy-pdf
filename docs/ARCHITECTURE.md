@@ -40,7 +40,7 @@ Same renderer, selected at runtime by `isTauriRuntime()` in `fileAdapter.ts`. La
 | `read_binary_file` | Streams raw `ArrayBuffer` bytes from disk via `tauri::ipc::Response` (zero base64 JSON overhead) |
 | `save_pdf_in_place_raw` | Atomic in-place save on an async command with a borrowed byte slice, accepting raw binary body + percent-encoded UTF-8 `x-ef-meta` header |
 | `save_pdf_as_raw` | Async Save As dialog + forced atomic write accepting raw binary body |
-| `open_bug_report` | Accepts only a `target` of `email` or `github`. Opens the built-in email draft or new issue URL from `src/bug-report.json`. No renderer-provided URLs or PDF data. |
+| `open_bug_report` | Accepts only `email`, `github`, `project` or `review`. Opens a built-in bug or review email draft, issue editor or project page from `src/bug-report.json`. No renderer-provided URLs or PDF data. |
 | `set_dirty`, `confirm_flush_complete` | Cancelable close-window dirty guard |
 | event `pdf:request-flush-save` | Rust -> renderer (`app_handle().emit`): ask user to save/discard/cancel before closing dirty window |
 | event `pdf:files-dropped` / `pdf:drag-hover` + Webview `onDragDropEvent` | Rust/Webview -> renderer: dropped `.pdf` & image paths anywhere on the window |

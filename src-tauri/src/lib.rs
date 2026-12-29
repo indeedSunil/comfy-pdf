@@ -599,12 +599,16 @@ async fn get_initial_file(state: State<'_, AppState>) -> Result<Option<OpenedPdf
 enum ReportTarget {
     Email,
     Github,
+    Project,
+    Review,
 }
 
 #[derive(Deserialize)]
 struct ReportLinks {
     email: String,
     github: String,
+    project: String,
+    review: String,
 }
 
 // Only open built-in destinations. Never accept URLs or document data over IPC.
@@ -614,6 +618,8 @@ fn report_link(target: ReportTarget) -> String {
     match target {
         ReportTarget::Email => links.email,
         ReportTarget::Github => links.github,
+        ReportTarget::Project => links.project,
+        ReportTarget::Review => links.review,
     }
 }
 
@@ -740,6 +746,14 @@ mod tests {
         assert_eq!(
             super::report_link(super::ReportTarget::Github),
             "https://github.com/indeedSunil/comfy-pdf/issues/new"
+        );
+        assert_eq!(
+            super::report_link(super::ReportTarget::Project),
+            "https://github.com/indeedSunil/comfy-pdf"
+        );
+        assert_eq!(
+            super::report_link(super::ReportTarget::Review),
+            "mailto:contact@indeedsunil.dev?subject=ComfyPDF%20review"
         );
         assert!(serde_json::from_str::<super::ReportTarget>(r#""https://example.org""#).is_err());
     }

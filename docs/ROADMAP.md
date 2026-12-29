@@ -13,6 +13,7 @@
 
 ## M2: Text Layer & Text-Snapped Highlighter
 - [x] Sub-pixel aligned `pdfjs-dist` text selection layer
+- [x] Drag to highlight scans and image regions without OCR using standard PDF highlights.
 - [x] Floating Edge-style `SelectionPopover` (`Highlight` swatches + `Copy`)
 - [x] Multi-line rect merging (`mergeLineRects`) -> `QuadPoints` with `mix-blend-mode: multiply`
 

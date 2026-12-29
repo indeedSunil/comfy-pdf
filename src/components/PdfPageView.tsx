@@ -42,6 +42,8 @@ import {
   type ShapeGeometry,
   type ShapeHandleId,
 } from '../core/shapeGeometry';
+import { AreaHighlighter } from './AreaHighlighter';
+import type { PdfQuad } from '../types/annotations';
 import { bindTextLayerSelectionGuard } from '../core/textSelectionGuard';
 import type {
   Annotation,
@@ -200,6 +202,7 @@ interface PdfPageViewProps {
     radiusPdf: number,
     gestureId: string
   ) => void;
+  onAreaHighlight: (pageIndex: number, quad: PdfQuad) => void;
   onDrawingStateChange: (active: boolean) => void;
   registerPageElement: (pageNumber: number, el: HTMLDivElement | null) => void;
   onPageIntrinsicSize?: (pageNumber: number, widthPt: number, heightPt: number) => void;
@@ -253,6 +256,7 @@ export const PdfPageView = memo(function PdfPageView({
   onAddInk,
   onEraseIds,
   onPartialErase,
+  onAreaHighlight,
   onDrawingStateChange,
   registerPageElement,
   onPageIntrinsicSize,
@@ -1174,6 +1178,17 @@ export const PdfPageView = memo(function PdfPageView({
 
         {isVisible && findQuery && (
           <div className="pdf-find-highlights" ref={findOverlayRef} aria-hidden="true" />
+        )}
+
+        {isVisible && toolMode === 'highlight' && (
+          <AreaHighlighter
+            pageIndex={pageNumber - 1}
+            widthPt={widthPt}
+            heightPt={heightPt}
+            color={highlightColor}
+            onCommit={onAreaHighlight}
+            onDrawingStateChange={onDrawingStateChange}
+          />
         )}
 
         {isVisible && (

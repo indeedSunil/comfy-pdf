@@ -960,6 +960,13 @@ export function PdfViewport({
     [onAddHighlights]
   );
 
+  const commitAreaHighlight = useCallback((pageIndex: number, quad: PdfQuad) => {
+    commitSelectionHighlights({
+      text: '',
+      perPage: [{ pageIndex, quads: [quad] }],
+    }, highlightColor);
+  }, [commitSelectionHighlights, highlightColor]);
+
   const finishSelection = () => {
     if (toolMode === 'ink' || toolMode === 'shape' || toolMode === 'eraser' || toolMode === 'text' || toolMode === 'note') return;
 
@@ -1194,6 +1201,7 @@ export function PdfViewport({
               onAddInk={onAddInk}
               onEraseIds={onEraseIds}
               onPartialErase={onPartialErase}
+              onAreaHighlight={commitAreaHighlight}
               onDrawingStateChange={onDrawingStateChange}
               registerPageElement={registerPageElement}
               onPageIntrinsicSize={onPageIntrinsicSize}

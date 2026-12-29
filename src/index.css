@@ -1842,7 +1842,22 @@ button.primary:focus-visible,
   background: var(--active-highlight-color, rgba(255, 230, 102, 0.55));
 }
 
-.textLayer[data-tool-mode='highlight'] :is(span, br) {
+.area-highlighter {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  mix-blend-mode: multiply;
+}
+
+.textLayer[data-tool-mode='highlight'] {
+  pointer-events: none;
+}
+
+.textLayer[data-tool-mode='highlight'] span:not(.markedContent, [role='img']) {
+  pointer-events: auto;
   cursor: text;
 }
 
@@ -2532,6 +2547,8 @@ button.primary:focus-visible,
   opacity: 0.45;
   cursor: default;
 }
+
+a.menu-action-item { text-decoration: none; }
 
 .menu-action-item {
   width: 100%;

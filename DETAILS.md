@@ -84,7 +84,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `public/manifest.webmanifest` and `public/pwa/` — Relative standalone PWA manifest, 192/512px icons, 512px maskable icon and 180px Apple touch icon. Regenerate with `npm run gen-icons`.
 - `scripts/service-worker.js` — Template emitted by `vite.config.ts` as versioned `dist/sw.js` after PDF.js asset copying. Only built-in assets and the sample PDF enter the offline cache. Excluded from extension packaging.
 - `src/components/InstallApp.tsx` — Web-only service worker registration and install prompt or platform instructions in More.
-- `src/bug-report.json` — Shared email and GitHub issue links for the bug icon. The native `open_bug_report` command accepts only `email` and `github`. The reporter chooses whether to send or post.
+- `src/bug-report.json` — Built-in bug, project and review links. Native `open_bug_report` accepts only `email`, `github`, `project` and `review`. The reporter chooses whether to send or post.
 - `src/mark.svg` — Monochrome smiling page master for ComfyPDF. Run `npm run gen-icons` after changing it, then `npm run gen-sample` to refresh the logo in the sample PDF.
 - `src/favicon.svg` — Generated coral app icon used for the favicon, launch screen, welcome artwork and desktop window menu.
 - `scripts/generate-icons.mjs` — Uses the installed Tauri CLI to rasterize `src/favicon.svg` for the desktop and extension icons (`PNG`, `ICO`, `ICNS`).
@@ -135,4 +135,5 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - [x] ComfyPDF v0.2.0 — Refreshed README screenshots, added email bug reports and synchronized package, Tauri, Cargo and extension versions for the tagged release.
 - [x] ComfyPDF v0.2.1 — Removed the duplicate dock Open button, kept the tab + and welcome actions, moved theme selection into More, added the bug icon and updated the README screenshots.
 - [x] ComfyPDF v0.3.0 — Installable mobile and desktop web app, offline asset cache, autosave off by default and explicit choices persisted across launches. Ignore the old automatically written autosave field once on upgrade.
+- [x] ComfyPDF v0.5.0 — `src/components/AreaHighlighter.tsx` handles drags outside selectable text in Highlight mode. It shares the existing highlight commit and persistence path. More includes GitHub and email review links.
 - [x] ComfyPDF v0.4.0 — Find in PDF across virtualized pages with Ctrl/Cmd+F, temporary match highlights, and previous/next navigation.

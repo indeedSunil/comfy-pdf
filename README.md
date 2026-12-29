@@ -34,7 +34,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 - **Flexible toolbar layout** — Move the floating toolbar between **Top Bar** and **Bottom Dock** from the **More (…)** menu. Responsive wrapping keeps controls usable on narrow and half-screen windows.
 
 ### Annotations & Borderless Side Margins
-- **Text-snapped highlighter (`H`)** — Merges selection rects cleanly into ISO 32000 `QuadPoints` with `multiply` blending and a floating selection popover (`Highlight`, `Recolor`, `Copy`, `Delete`).
+- **Highlighter (`H`)** — Select text to snap to words, or drag across a scan or image to mark an area without OCR. Drag horizontally for one line or diagonally for a larger rectangle. Both save as standard PDF highlights.
 - **Wet-ink pen (`D`)** — Coalesced high-frequency pointer sampling with `perfect-freehand` variable-width ribbons, custom pen-nib cursor, colors, widths, and **`Shift` + Draw** for perfectly straight lines.
 - **Dual vector eraser (`E`)** — Switch between **Whole-stroke** erasure and **Part-by-part** analytical circle-clipping erasure with adjustable radius.
 - **Formatted text boxes (`T`)** — Click a box to edit it. Select words to change their **bold**, *italic*, underline, font, size or color. With no selection, changes apply to the next text you type. Drag the toolbar grip to move the box and the right edge to change its width. Long pastes scroll inside the editor. ComfyPDF saves the entire text and warns when it extends beyond the page.

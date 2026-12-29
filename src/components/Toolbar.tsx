@@ -14,6 +14,7 @@ import {
   Image,
   Italic,
   MessageSquareText,
+  Star,
   Minus,
   Mail,
   MousePointer2,
@@ -259,7 +260,7 @@ export function Toolbar({
     void openBugReport(target).catch(() => {
       setReportError(target === 'email'
         ? 'Email app unavailable. Copy the address above.'
-        : reportLinks.github);
+        : reportLinks[target]);
     });
   };
 
@@ -411,7 +412,7 @@ export function Toolbar({
                   setOpenFlyout(null);
                   onToolModeChange('highlight');
                 }}
-                title="Text-Snapped Highlight (H)"
+                title="Highlight (H) — select text or drag across a scan"
               >
                 <span className="highlight-btn-inner">
                   <Highlighter size={16} />
@@ -1188,7 +1189,10 @@ export function Toolbar({
             data-tour="options"
             aria-label="More options and save status"
             title="Save options, toolbar layout and appearance"
-            onClick={() => setOpenFlyout((prev) => (prev === 'menu' ? null : 'menu'))}
+            onClick={() => {
+              setReportError(null);
+              setOpenFlyout((prev) => (prev === 'menu' ? null : 'menu'));
+            }}
           >
             <Ellipsis size={16} />
             {hasDocument && saveStatus !== 'idle' && (
@@ -1266,6 +1270,19 @@ export function Toolbar({
                   Start tour
                 </button>
                 <InstallApp />
+                <a className="menu-action-item" href={reportLinks.project}
+                  target="_blank" rel="noopener noreferrer"
+                  onClick={(event) => handleReport(event, 'project')}>
+                  <Star size={16} />
+                  Star on GitHub
+                </a>
+                <a className="menu-action-item" href={reportLinks.review}
+                  title="Send a review by email"
+                  onClick={(event) => handleReport(event, 'review')}>
+                  <MessageSquareText size={16} />
+                  Leave a review
+                </a>
+                {reportError && <div className="report-error" role="alert">{reportError}</div>}
               </div>
 
               <div className="flyout-section">
