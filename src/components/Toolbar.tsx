@@ -22,6 +22,7 @@ import {
   Redo2,
   Save,
   SaveAll,
+  Search,
   Shrink,
   Square,
   Type,
@@ -92,6 +93,7 @@ interface ToolbarProps {
   onThemeChange: (theme: ThemeMode) => void;
   onToggleSideMargins: () => void;
   onToggleSidebar: () => void;
+  onFind: () => void;
   onJumpToPage: (pageNumber: number) => void;
   onZoomChange: (nextZoom: number) => void;
   onFitWidth: (toggle: boolean) => void;
@@ -179,6 +181,7 @@ export function Toolbar({
   onThemeChange,
   onToggleSideMargins,
   onToggleSidebar,
+  onFind,
   onJumpToPage,
   onZoomChange,
   onFitWidth,
@@ -1205,6 +1208,19 @@ export function Toolbar({
                   </div>
 
                   <div className="flyout-section">
+                    <button
+                      type="button"
+                      className="menu-action-item"
+                      onClick={() => {
+                        setOpenFlyout(null);
+                        onFind();
+                      }}
+                    >
+                      <Search size={14} />
+                      <span>Find in PDF</span>
+                      <span className="menu-shortcut">Ctrl+F</span>
+                    </button>
+
                     <div className="menu-row">
                       <span>Autosave (1.5s)</span>
                       <button

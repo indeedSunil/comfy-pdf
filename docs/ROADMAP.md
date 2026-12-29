@@ -114,7 +114,8 @@
 - [x] Add a Report a bug email shortcut and show the desktop and mobile editors in the README for v0.2.0.
 - [x] Simplify the toolbar in v0.2.1. Use the tab **+** for another PDF, More for theme selection and the bug icon for email or GitHub reports.
 - [x] Add a standalone PWA and offline startup for mobile and desktop. Keep autosave off by default, remember both choices and separate browser storage consent.
+- [x] Search PDF text with Ctrl/Cmd+F, highlight matches and navigate between pages.
 
 ## Future Enhancements
-- [ ] Ctrl+F text search highlight and sidebar page thumbnails
+- [ ] Sidebar page thumbnails
 - [ ] Optional swap of rendering backend to `@embedpdf/pdfium` (Wasm) for 1:1 C++ PDFium parity

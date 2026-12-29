@@ -67,6 +67,8 @@ import {
 import { ConfirmExitDialog } from './components/ConfirmExitDialog';
 import { LoadingOverlay, type LoadingProgressState } from './components/LoadingOverlay';
 import { WebStorageDialog } from './components/WebStorageDialog';
+import { PdfFindBar } from './components/PdfFindBar';
+import type { FindMatch } from './core/pdfSearch';
 import { PdfSidebar, type SidebarTab } from './components/PdfSidebar';
 import { PdfViewport } from './components/PdfViewport';
 import { SpoilerCoverLayer } from './components/SpoilerCoverLayer';
@@ -143,6 +145,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export default function App() {
   const [tabs, setTabs] = useState<PdfTabState[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [findRequest, setFindRequest] = useState<{ tabId: string; seq: number } | null>(null);
+  const [findMatch, setFindMatch] = useState<FindMatch | null>(null);
   const [jumpRequest, setJumpRequest] = useState<{ tabId: string; page: number; seq: number } | null>(null);
   const [imageSelectionRequest, setImageSelectionRequest] = useState<{
     id: string;
@@ -1912,12 +1916,40 @@ export default function App() {
     [commitTabState]
   );
 
+  const openFind = useCallback(() => {
+    const tabId = activeTabIdRef.current;
+    if (tabId) setFindRequest(prev => ({ tabId, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
+  const closeFind = useCallback(() => {
+    setFindRequest(null);
+    setFindMatch(null);
+    document.querySelector<HTMLElement>('.viewport')?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    setFindRequest(null);
+    setFindMatch(null);
+  }, [activeTabId]);
+
   // Global keyboard shortcuts (including Ctrl+W close tab, Ctrl+Tab cycle tabs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (exitPromptRef.current) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
+      const inFind = e.target instanceof HTMLElement && e.target.closest('.pdf-find');
+      if (mod && !e.altKey && !e.shiftKey && key === 'f' && activeTabIdRef.current &&
+          !tourOpen && !webStoragePromptOpen && (inFind || !isEditableTarget(e.target))) {
+        e.preventDefault();
+        openFind();
+        return;
+      }
+      if (key === 'escape' && findRequest && !tourOpen && !webStoragePromptOpen &&
+          e.target instanceof HTMLElement && e.target.closest('.viewport') && !isEditableTarget(e.target)) {
+        closeFind();
+        return;
+      }
       const saveFromText = mod && key === 's' && e.target instanceof HTMLElement &&
         e.target.closest('.text-annot-box, .sticky-note-card');
       if (isEditableTarget(e.target) && !saveFromText) return;
@@ -2027,6 +2059,11 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    closeFind,
+    findRequest,
+    openFind,
+    tourOpen,
+    webStoragePromptOpen,
     handleCloseTab,
     handleDisableSpoilersClickThrough,
     handleOpen,
@@ -2134,6 +2171,7 @@ export default function App() {
           onThemeChange={setTheme}
           onToggleSideMargins={handleToggleSideMargins}
           onToggleSidebar={handleToggleSidebar}
+          onFind={openFind}
           onJumpToPage={handleJumpToPage}
           onZoomChange={handleZoomChange}
           onFitWidth={handleFitWidth}
@@ -2192,6 +2230,16 @@ export default function App() {
         </div>
       )}
 
+      {activeTab && findRequest?.tabId === activeTab.tabId && (
+        <PdfFindBar
+          key={activeTab.tabId}
+          pdfDoc={activeTab.pdfDoc}
+          focusRequest={findRequest.seq}
+          onMatch={setFindMatch}
+          onClose={closeFind}
+        />
+      )}
+
       <div className="workspace-body">
         {activeTab && (
           <PdfSidebar
@@ -2231,6 +2279,7 @@ export default function App() {
             noteColor={activeDocSettings.noteColor}
             noteFont={activeDocSettings.noteFont}
             annotations={activeTab.annotations}
+            findMatch={findRequest?.tabId === activeTab.tabId ? findMatch : null}
             jumpRequest={jumpRequest}
             imageSelectionRequest={imageSelectionRequest}
             dropTargetResolverRef={dropTargetResolverRef}

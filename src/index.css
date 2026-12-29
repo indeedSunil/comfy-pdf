@@ -957,6 +957,70 @@ button.primary:focus-visible,
   background: var(--danger-hover-bg);
 }
 
+/* Keep Find outside the scroll area so it never obscures a result. */
+.app-shell:has(.pdf-find) {
+  background: var(--bg-canvas);
+}
+
+.pdf-find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 8px auto;
+  padding: 4px 4px 4px 10px;
+  width: min(420px, calc(100% - 12px));
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  box-shadow: var(--popup-shadow);
+  color: var(--text-secondary);
+  z-index: 10;
+}
+
+.pdf-find input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.pdf-find [role='status'] {
+  max-width: 35%;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .pdf-find input { font-size: 16px; }
+  .pdf-find .icon-btn { height: 38px; }
+}
+
+.pdf-find-highlights {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.pdf-find-highlights div {
+  position: absolute;
+  background: #ffeb70;
+  border-radius: 2px;
+}
+
+.pdf-find-highlights .current {
+  background: #ffae54;
+  outline: 1px solid #c75c00;
+}
+
 /* Workspace body (Left Sidebar + PDF Viewport) */
 .workspace-body {
   position: relative;

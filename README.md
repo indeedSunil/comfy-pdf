@@ -25,6 +25,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 ### Reading & Performance
 - **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **More (…) → Start tour**.
 - **Multi-tab workspace** — Use **+** on the tab bar to open another PDF. Drag PDFs anywhere into the window, switch tabs with `Ctrl + Tab`, or close one with `Ctrl + W`. A dot marks unsaved changes.
+- **Find in PDF** — Press `Ctrl + F` (`⌘ + F` on Mac) or choose **More (…) → Find in PDF** to search all pages with selectable text. Use `Enter` and `Shift + Enter` to move between matches. Press `Esc` to clear the temporary highlights and close Find. Image-only scans need an OCR text layer.
 - **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
 - **Per-PDF remembered settings** — Each PDF independently remembers its own zoom level, last page, scroll position, side-margin state, sidebar state/tab, and tool colors/styles without leaking across unrelated documents.
 - **Smooth centered zooming** — GPU-composited `Ctrl + Wheel` / pinch zoom anchored at the horizontal center (no rightward drift or 1-frame snap), preset zoom dropdown, and a toggling Fit-Width button.
@@ -104,6 +105,8 @@ ail-cli integrate ./ComfyPDF*.AppImage
 | `Ctrl + O` | Open PDF in a new tab |
 | `Ctrl + S` / `Ctrl + Shift + S` | Save in-place / Save As |
 | `Ctrl + W` / `Ctrl + Tab` | Close active tab (with confirmation) / Switch tabs |
+| `Ctrl + F` / `⌘ + F` | Find in PDF |
+| `Enter` / `Shift + Enter` / `Esc` in Find | Next match / Previous match / Close Find |
 | `Ctrl + B` | Toggle Chapters & Info sidebar |
 | `Ctrl + Wheel` / Pinch | Smooth centered zoom |
 | `Ctrl + =` / `Ctrl + -` / `Ctrl + 0` | Zoom In / Out / 100% |

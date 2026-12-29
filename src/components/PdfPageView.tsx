@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -58,6 +59,8 @@ import type {
   ThemeMode,
   ToolMode,
 } from '../types/annotations';
+import type { FindMatch } from '../core/pdfSearch';
+import { paintFindHighlights, type RenderedPageText } from './pdfFindHighlights';
 import { ImageAnnotBox } from './ImageAnnotBox';
 import { StickyNotePin } from './StickyNotePin';
 import { TextAnnotBox } from './TextAnnotBox';
@@ -142,6 +145,9 @@ function constrainShapeEndpoint(
 }
 
 interface PdfPageViewProps {
+  findQuery: string;
+  activeMatch: FindMatch | null;
+  onRevealMatch: (match: FindMatch, mark: HTMLElement) => void;
   pdfDoc: PDFDocumentProxy;
   pageNumber: number;
   widthPt: number;
@@ -200,6 +206,9 @@ interface PdfPageViewProps {
 }
 
 export const PdfPageView = memo(function PdfPageView({
+  findQuery,
+  activeMatch,
+  onRevealMatch,
   pdfDoc,
   pageNumber,
   widthPt,
@@ -252,6 +261,20 @@ export const PdfPageView = memo(function PdfPageView({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const findOverlayRef = useRef<HTMLDivElement>(null);
+  const renderedTextRef = useRef<RenderedPageText | null>(null);
+  const updateFindHighlights = useEffectEvent(() => {
+    const overlay = findOverlayRef.current;
+    const text = renderedTextRef.current;
+    if (!overlay || !text) return;
+    const mark = paintFindHighlights(overlay, text, findQuery, activeMatch?.index ?? -1);
+    if (mark && activeMatch) onRevealMatch(activeMatch, mark);
+  });
+
+  useEffect(() => {
+    updateFindHighlights();
+  }, [findQuery, activeMatch]);
 
   const activeStrokeRef = useRef<PdfPoint[] | null>(null);
   const activeShapeStartRef = useRef<PdfPoint | null>(null);
@@ -546,6 +569,8 @@ export const PdfPageView = memo(function PdfPageView({
 
           if (!cancelled && textContainer.isConnected) {
             unbindSelectionGuard = bindTextLayerSelectionGuard(textContainer);
+            renderedTextRef.current = { items: textContent.items, divs: textLayer.textDivs };
+            updateFindHighlights();
           }
         })().catch((err) => {
           if (!cancelled) {
@@ -567,6 +592,8 @@ export const PdfPageView = memo(function PdfPageView({
         window.clearTimeout(textDelayTimer);
         textDelayTimer = null;
       }
+      renderedTextRef.current = null;
+      findOverlayRef.current?.replaceChildren();
       unbindSelectionGuard?.();
       unbindSelectionGuard = null;
       if (renderTask) {
@@ -1143,6 +1170,10 @@ export const PdfPageView = memo(function PdfPageView({
               });
             })}
           </svg>
+        )}
+
+        {isVisible && findQuery && (
+          <div className="pdf-find-highlights" ref={findOverlayRef} aria-hidden="true" />
         )}
 
         {isVisible && (
