@@ -10,29 +10,55 @@ import {
 import { boardSubject, type Paper } from './paper';
 
 // One vector tile per sheet, independent of page area and grid density.
-export function drawPaper(doc: PDFDocument, page: PDFPage, paper: Paper) {
-  if (paper.pattern === 'blank') return;
+export function drawPaper(doc: PDFDocument, page: PDFPage, paper: Paper, overlay = false) {
+  const prior = page.node.Contents();
+  if (prior instanceof PDFArray) {
+    for (let i = prior.size() - 1; i >= 0; i--) {
+      const stream = prior.lookup(i);
+      if (stream instanceof PDFRawStream && stream.dict.has(PDFName.of('EFBackground'))) prior.remove(i);
+    }
+  }
+  if (paper.pattern === 'blank' && !paper.color) return;
   const { width, height } = page.getSize();
   const step = paper.gap / paper.density;
+  const base = (paper.color ?? '#ffffff')
+    .slice(1)
+    .match(/../g)!
+    .map((v) => parseInt(v, 16) / 255);
   const color = [95, 124, 156]
-    .map((c) => (1 - ((1 - c / 255) * paper.opacity) / 100).toFixed(4))
+    .map((c, i) => (base[i] + ((c / 255 - base[i]) * paper.opacity) / 100).toFixed(4))
     .join(' ');
   const c = step / 2;
   const dot = `${c - 1} ${c} m ${c - 1} ${c + 1.33} ${c + 1} ${c + 1.33} ${c + 1} ${c} c ${c + 1} ${c - 1.33} ${c - 1} ${c - 1.33} ${c - 1} ${c} c f`;
   const lines =
     `0 ${step - 0.7} ${step} .7 re f` + (paper.pattern === 'grid' ? ` 0 0 .7 ${step} re f` : '');
-  const tile = doc.context.flateStream(color + ' rg ' + (paper.pattern === 'dots' ? dot : lines), {
-    Type: 'Pattern',
-    PatternType: 1,
-    PaintType: 1,
-    TilingType: 1,
-    BBox: [0, 0, step, step],
-    XStep: step,
-    YStep: step,
-    Matrix: [1, 0, 0, 1, 0, height],
-    Resources: {},
-  });
+  const tile = doc.context.flateStream(
+    color +
+      ' rg ' +
+      (paper.pattern === 'diagonal'
+        ? '0 0 m ' + step + ' ' + step + ' l .7 w ' + color + ' RG S'
+        : paper.pattern === 'dots'
+          ? dot
+          : lines),
+    {
+      Type: 'Pattern',
+      PatternType: 1,
+      PaintType: 1,
+      TilingType: 1,
+      BBox: [0, 0, step, step],
+      XStep: step,
+      YStep: step,
+      Matrix: [1, 0, 0, 1, 0, height],
+      Resources: {},
+    },
+  );
   const resources = page.node.Resources()!;
+  if (overlay) {
+    const key = PDFName.of('ExtGState');
+    const states = resources.lookupMaybe(key, PDFDict) ?? doc.context.obj({});
+    states.set(PDFName.of('EFMultiply'), doc.context.obj({ Type: 'ExtGState', BM: 'Multiply' }));
+    resources.set(key, states);
+  }
   const key = PDFName.of('Pattern');
   const patterns = resources.lookupMaybe(key, PDFDict) ?? doc.context.obj({});
   patterns.set(PDFName.of('EFPaper'), doc.context.register(tile));
@@ -40,17 +66,22 @@ export function drawPaper(doc: PDFDocument, page: PDFPage, paper: Paper) {
   // Prepend a balanced graphics state without pdf-lib wrapping the previous
   // streams in another q/Q pair on every save.
   const background = doc.context.register(
-    doc.context.flateStream(`q /Pattern cs /EFPaper scn 0 0 ${width} ${height} re f Q`, {
-      EFBackground: 1,
-    })
+    doc.context.flateStream(
+      `q ${overlay ? '/EFMultiply gs' : ''} ${base.join(' ')} rg 0 0 ${width} ${height} re f ${paper.pattern === 'blank' ? '' : `/Pattern cs /EFPaper scn 0 0 ${width} ${height} re f`} Q`,
+      {
+        EFBackground: 1,
+      },
+    ),
   );
   const contents = page.node.Contents();
-  if (contents instanceof PDFArray) contents.insert(0, background);
+  if (contents instanceof PDFArray) contents.insert(overlay ? contents.size() : 0, background);
   else {
     const previous = page.node.get(PDFName.of('Contents'));
     page.node.set(
       PDFName.of('Contents'),
-      doc.context.obj(previous ? [background, previous] : [background])
+      doc.context.obj(
+        previous ? (overlay ? [previous, background] : [background, previous]) : [background],
+      ),
     );
   }
 }
@@ -61,7 +92,7 @@ export function resizeBoard(
   width: number,
   height: number,
   paper: Paper,
-  replaced: PDFObject[]
+  replaced: PDFObject[],
 ) {
   // Only replace our own generated background streams.
   const contents = page.node.Contents();

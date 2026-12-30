@@ -88,18 +88,19 @@ export function NewTabDialog({
 const sizes = { A4: [595.28, 841.89], Letter: [612, 792], A5: [419.53, 595.28] };
 export function PaperDialog({
   pages,
-  current,
+  current, background,
   board,
   onApply,
   onClose,
 }: {
+  background?:Paper;
   pages?: PageSizePt[];
   current: number;
   board?: Paper;
   onApply: (page: InsertedPage) => void;
   onClose: () => void;
 }) {
-  const [paper, setPaper] = useState(board ?? defaultPaper);
+  const [paper, setPaper] = useState(background ?? board ?? defaultPaper);
   const [size, setSize] = useState(pages ? 'Match page' : 'A4');
   const [landscape, setLandscape] = useState(false);
   const [position, setPosition] = useState(String(current));
@@ -110,10 +111,11 @@ export function PaperDialog({
     size === 'Match page'
       ? [page?.widthPt ?? 595, page?.heightPt ?? 842]
       : sizes[size as keyof typeof sizes];
-  const title = board ? 'Board background' : pages ? 'Insert page' : 'New PDF';
+  const title = background?'Page background':board ? 'Board background' : pages ? 'Insert page' : 'New PDF';
   const valid = !pages || (Number.isInteger(number) && !!page);
   return (
     <EditorDialog title={title} onClose={onClose}>
+      <label>Paper color<input type="color" value={paper.color??'#ffffff'} onChange={e=>setPaper({...paper,color:e.target.value})}/></label>
       <div className="paper-options">
         {(Object.keys(patterns) as Pattern[]).map((pattern) => (
           <button
@@ -165,7 +167,7 @@ export function PaperDialog({
           </label>
         </>
       )}
-      {!board && (
+      {!board && !background && (
         <>
           <label>
             Page size{' '}
@@ -235,7 +237,7 @@ export function PaperDialog({
             })
           }
         >
-          {board ? 'Apply' : pages ? 'Insert page' : 'Create PDF'}
+          {board || background ? 'Apply' : pages ? 'Insert page' : 'Create PDF'}
         </button>
       </footer>
     </EditorDialog>

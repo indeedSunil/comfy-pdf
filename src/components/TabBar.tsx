@@ -1,17 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { ReactNode } from 'react';
-import {
-  Check,
-  Ellipsis,
-  Copy,
-  FileText,
-  Maximize2,
-  Minus,
-  Pin,
-  Plus,
-  Square,
-  X,
-} from 'lucide-react';
+import { Check, Ellipsis, Copy, FileText, Maximize2, Minus, Pin, Plus, Square, X } from 'lucide-react';
 import {
   centerWindow,
   closeWindow,
@@ -28,6 +17,8 @@ import {
 import type { PdfTabState } from '../types/tabs';
 
 export interface TabBarProps {
+  secondaryId?: string | null;
+  onPair?: (id: string) => void;
   brand: ReactNode;
   actions: ReactNode;
   tabs: PdfTabState[];
@@ -43,7 +34,10 @@ interface WindowMenuPos {
 }
 
 export function TabBar({
-  brand, actions,
+  brand,
+  actions,
+  secondaryId,
+  onPair,
   tabs,
   activeTabId,
   onSelectTab,
@@ -52,9 +46,41 @@ export function TabBar({
 }: TabBarProps) {
   const showDesktopChrome = hasDesktopWindowControls();
   const strip = useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({inline:'nearest',block:'nearest'});
-  },[activeTabId]);
+  useEffect(() => {
+    strip.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [activeTabId]);
+  const [overflow, setOverflow] = useState(false);
+  const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const el = strip.current!;
+    const measure = () => setOverflow(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tabs.length]);
+  useEffect(() => {
+    if (!context) return;
+    const dismiss = (e: Event) => {
+      if (!(e.target as Element).closest('.tab-context')) setContext(null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContext(null);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', key);
+    };
+  }, [context]);
+  const cycle = (direction: number) =>
+    onSelectTab(
+      tabs[(tabs.findIndex((t) => t.tabId === activeTabId) + direction + tabs.length) % tabs.length]
+        .tabId,
+    );
   const [isMaximized, setIsMaximized] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [windowMenu, setWindowMenu] = useState<WindowMenuPos | null>(null);
@@ -147,6 +173,32 @@ export function TabBar({
       onContextMenu={handleTitleBarContextMenu}
     >
       {brand}
+      {context && (
+        <div className="tab-context" style={{ left: context.x, top: context.y }}>
+          <button
+            disabled={tabs.length < 2}
+            onClick={() => {
+              onPair?.(context.id);
+              setContext(null);
+            }}
+          >
+            {secondaryId === context.id ? 'Leave split view' : 'Open in split view'}
+          </button>
+          <button
+            onClick={() => {
+              onCloseTab(context.id);
+              setContext(null);
+            }}
+          >
+            Close tab
+          </button>
+        </div>
+      )}
+      {overflow && (
+        <button className="icon-btn" aria-label="Previous tab" onClick={() => cycle(-1)}>
+          ‹
+        </button>
+      )}
       {showDesktopChrome && (
         <button
           ref={menuBtnRef}
@@ -171,6 +223,16 @@ export function TabBar({
           return (
             <div
               key={tab.tabId}
+              data-paired={tab.tabId === secondaryId || Boolean(secondaryId && isActive)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContext({
+                  id: tab.tabId,
+                  x: Math.max(0, Math.min(innerWidth - 180, e.clientX)),
+                  y: Math.min(innerHeight - 90, e.clientY),
+                });
+              }}
               role="tab"
               aria-selected={isActive}
               tabIndex={0}
@@ -193,10 +255,7 @@ export function TabBar({
               <FileText size={13} className="tab-icon" />
               <span className="tab-title">{tab.docHandle.fileName}</span>
               {tab.saveStatus !== 'idle' && (
-                <span
-                  className={`tab-dot ${tab.saveStatus}`}
-                  aria-label={`Status: ${tab.saveStatus}`}
-                />
+                <span className={`tab-dot ${tab.saveStatus}`} aria-label={`Status: ${tab.saveStatus}`} />
               )}
               <button
                 type="button"
@@ -229,6 +288,11 @@ export function TabBar({
         )}
       </div>
 
+      {overflow && (
+        <button className="icon-btn" aria-label="Next tab" onClick={() => cycle(1)}>
+          ›
+        </button>
+      )}
       {actions}
       {showDesktopChrome && (
         <div className="window-controls" role="group" aria-label="Window controls">

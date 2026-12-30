@@ -54,5 +54,12 @@ export function useZenMode(hasDocument: boolean) {
       window.removeEventListener('keydown', key);
     };
   }, [zen, exit, hasDocument]);
+  useEffect(()=>{
+    function shortcut(event:KeyboardEvent){
+      if(event.key==='F11' && hasDocument){event.preventDefault();if(!event.repeat)void toggle();}
+    }
+    window.addEventListener('keydown',shortcut,true);
+    return ()=>window.removeEventListener('keydown',shortcut,true);
+  });
   return { zen, toggle };
 }

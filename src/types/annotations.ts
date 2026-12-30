@@ -134,6 +134,7 @@ export interface TextRun {
 }
 
 export interface TextAnnotation extends TextStyleConfig {
+  gapNote?: boolean;
   id: string;
   type: 'text';
   pageIndex: number;

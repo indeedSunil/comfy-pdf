@@ -3,6 +3,8 @@ import { defaultPaper, insertedPages, insertSheet, pagePositions, readBoard, typ
 import { boardBounds } from './core/board';
 import { Whiteboard } from './components/Whiteboard';
 import { NewTabDialog, PaperDialog } from './components/PaperDialog';
+import { ReferencePane } from './components/ReferencePane';
+import { UpdateNotice } from './components/UpdateNotice';
 import { PasswordDialog, type PasswordRequest } from './components/PasswordDialog';
 import { MarkdownDialog } from './components/MarkdownDialog';
 import { Compass, FilePlus2, FolderOpen, Presentation } from 'lucide-react';
@@ -161,9 +163,12 @@ function snapshot(tab: PdfTabState): HistorySnapshot {
 }
 
 export default function App() {
+  const [referencePercent,setReferencePercent]=useState(50);
+  const [referenceLeft,setReferenceLeft]=useState(false);
+  const [splitId,setSplitId]=useState<string|null>(null);
   const [passwordRequests, setPasswordRequests] = useState<PasswordRequest[]>([]);
   const [panel,setPanel] = useState<Panel|null>(null);
-  const [dialog, setDialog] = useState<'tab' | 'new' | 'insert' | 'board' | null>(null);
+  const [dialog, setDialog] = useState<'background' | 'tab' | 'new' | 'insert' | 'board' | null>(null);
   const [markdown, setMarkdown] = useState<TextAnnotation | null>(null);
   const [tabs, setTabs] = useState<PdfTabState[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
@@ -240,6 +245,9 @@ export default function App() {
   const lastEraseGestureIdRef = useRef<string | null>(null);
 
   const activeTab = tabs.find((t) => t.tabId === activeTabId) ?? null;
+  useEffect(()=>{
+    if(splitId && (!activeTab || splitId===activeTab.tabId || !tabs.some(tab=>tab.tabId===splitId)))setSplitId(null);
+  },[splitId,tabs,activeTab]);
   const {zen,toggle:toggleZen} = useZenMode(!!activeTab);
   const View = activeTab?.board ? Whiteboard : PdfViewport;
   // PDF.js searches and resolves chapter destinations against the immutable source.
@@ -408,7 +416,7 @@ export default function App() {
           const source = evicted ? await tab.pdfDoc.getData() : doc.bytes;
           const bytes = await writeAnnotationsOffThread(
             source, tab.annotations, new Set(tab.deletedKeys), evicted,
-            { inserted: insertedPages(tab.pageSizes), board: tab.board, compact:rt.compact }
+            { backgrounds:tab.pageSizes.flatMap((p,index)=>p.background?[{index,paper:p.background}]:[]), inserted: insertedPages(tab.pageSizes), board: tab.board, compact:rt.compact }
           );
           if (!tabsRef.current.has(tabId)) return false;
           if (mode === 'auto' && (!autosaveEnabledRef.current || isDrawingRef.current)) {
@@ -2241,6 +2249,10 @@ export default function App() {
     if (dialog === 'new') return createDocument(sheet.paper, sheet.widthPt, sheet.heightPt);
     if (!activeTab) return;
     setDialog(null);
+    if(dialog==='background'){
+      applyActiveTabMutation(curr=>({...curr,pageSizes:curr.pageSizes.map((page,i)=>i!==activeTab.currentPage-1?page:page.paper?{...page,paper:sheet.paper}:{...page,background:sheet.paper})}));
+      return;
+    }
     if (activeTab.board) {
       applyActiveTabMutation((curr) => ({ ...curr, board: sheet.paper }));
       return;
@@ -2319,7 +2331,7 @@ export default function App() {
     const source = evicted ? await tab.pdfDoc.getData() : tab.docHandle.bytes;
     if (tab.editVersion === 0 && !expandMargins && !tab.board) return source;
     return writeAnnotationsOffThread(source, tab.annotations, new Set(tab.deletedKeys), evicted, {
-      inserted: insertedPages(tab.pageSizes),
+      backgrounds:tab.pageSizes.flatMap((p,index)=>p.background?[{index,paper:p.background}]:[]), inserted: insertedPages(tab.pageSizes),
       board: tab.board,
       expandMargins,
       compact,
@@ -2335,7 +2347,7 @@ export default function App() {
     <div
       className={`app-shell ${zen ? 'zen' : ''} ${toolbarPosition === 'bottom' ? 'dock-bottom' : ''}`}
     >
-      <WindowResizeHandles />
+      <WindowResizeHandles /><UpdateNotice/>
       <input
         ref={imageInputRef}
         type="file"
@@ -2364,6 +2376,7 @@ export default function App() {
         <PaperDialog
           current={activeTab?.currentPage ?? 1}
           pages={dialog === 'insert' ? activeTab?.pageSizes : undefined}
+          background={dialog==='background'?activeTab?.pageSizes[(activeTab?.currentPage??1)-1]?.background??activeTab?.pageSizes[(activeTab?.currentPage??1)-1]?.paper??defaultPaper:undefined}
           board={dialog === 'board' ? activeTab?.board : undefined}
           onApply={applyPaper}
           onClose={() => setDialog(null)}
@@ -2428,10 +2441,22 @@ export default function App() {
       )}
 
       <Toolbar
+        split={!!splitId} onSplit={()=>setSplitId(splitId?null:tabs.find(t=>t.tabId!==activeTabId)?.tabId??null)}
+        onBackground={()=>setDialog(activeTab?.board?"board":"background")}
+        onHome={()=>{setSplitId(null);activeTabIdRef.current=null;setActiveTabId(null);}}
         tabs={{
           tabs,
           activeTabId,
-          onSelectTab: handleSelectTab,
+          secondaryId:splitId,
+          onPair:id=>{
+            if(id===splitId){setSplitId(null);return;}
+            if(!activeTabId)handleSelectTab(tabs.find(t=>t.tabId!==id)!.tabId);
+            setReferenceLeft(false);setSplitId(id===activeTabId?tabs.find(t=>t.tabId!==id)?.tabId??null:id);
+          },
+          onSelectTab: id=>{
+            if(splitId===id){setSplitId(activeTabId);setReferenceLeft(v=>!v);}
+            handleSelectTab(id);
+          },
           onCloseTab: (id) => void handleCloseTab(id),
           onNewTab: () => setDialog('tab'),
         }}
@@ -2569,7 +2594,7 @@ export default function App() {
           </button>
         </div>
       )}
-      <div className="workspace-body">
+      <div className={"workspace-body"+(splitId&&referenceLeft?" reference-left":"")}>
         {activeTab && !activeTab.board && (
           <PdfSidebar
             tabKey={activeTab.tabId}
@@ -2590,6 +2615,11 @@ export default function App() {
         {activeTab ? (
           <View
             key={`document-${activeTab.tabId}`}
+            onGapNote={(page,text)=>applyActiveTabMutation(curr=>{
+              const previous=curr.annotations.find(a=>a.pageIndex===page-1 && a.type==='text' && a.gapNote);
+              const others=curr.annotations.filter(a=>a!==previous);
+              return {...curr,annotations:text?[...others,{...activeDocSettings.textStyle,id:previous?.id??crypto.randomUUID(),type:'text',gapNote:true,createdByApp:true,pageIndex:page-1,x:0,y:0,width:activeTab.pageSizes[page-1].widthPt,text}]:others};
+            })}
             protectedPdf={activeTab.protectedPdf}
             board={activeTab.board}
             camera={activeTab.camera}
@@ -2749,6 +2779,11 @@ export default function App() {
           </div>
         )}
 
+        {activeTab && splitId && tabs.some(t=>t.tabId!==activeTabId) && <>
+          <div className="split-divider" role="separator" tabIndex={0} aria-label="Resize split panes" aria-orientation="vertical" aria-valuenow={Math.round(referencePercent)} onKeyDown={e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();setReferencePercent(v=>Math.max(22,Math.min(78,v+(e.key==="ArrowRight"?1:-1)*(referenceLeft?5:-5))));}}} onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){const r=e.currentTarget.parentElement!.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*100;setReferencePercent(Math.max(22,Math.min(78,referenceLeft?x:100-x)));}}}/>
+          <ReferencePane width={referencePercent}
+          activate={(id,page)=>{setSplitId(activeTabId);setReferenceLeft(v=>!v);handleSelectTab(id);handleJumpToPage(page);}}
+          tabs={tabs.filter(t=>t.tabId!==activeTabId)} selected={splitId} select={setSplitId} close={()=>setSplitId(null)}/></>}
         {isGlobalDragActive && (
           <div className="drop-overlay global-drop-overlay">
             <span>

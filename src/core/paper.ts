@@ -1,9 +1,16 @@
 import type { CSSProperties } from 'react';
 import type { PageSizePt } from './pdfLoader';
 
-export const patterns = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
+export const patterns = {
+  blank: 'Blank',
+  lined: 'Lined',
+  grid: 'Grid',
+  dots: 'Dots',
+  diagonal: 'Diagonal',
+};
 export type Pattern = keyof typeof patterns;
 export interface Paper {
+  color?: string;
   pattern: Pattern;
   gap: number;
   density: number;
@@ -14,7 +21,7 @@ export const boardSubject = 'ComfyPDF Whiteboard v1 ';
 export function readBoard(subject: unknown): Paper | undefined {
   if (typeof subject !== 'string' || !subject.startsWith(boardSubject)) return;
   try {
-    const { pattern, gap, density, opacity } = JSON.parse(subject.slice(boardSubject.length));
+    const { pattern, gap, density, opacity, color } = JSON.parse(subject.slice(boardSubject.length));
     if (
       typeof pattern === 'string' &&
       Object.hasOwn(patterns, pattern) &&
@@ -26,7 +33,13 @@ export function readBoard(subject: unknown): Paper | undefined {
       opacity >= 5 &&
       opacity <= 100
     )
-      return { pattern: pattern as Pattern, gap, density, opacity };
+      return {
+        pattern: pattern as Pattern,
+        gap,
+        density,
+        opacity,
+        ...(/^#[0-9a-f]{6}$/i.test(color) ? { color } : {}),
+      };
   } catch {
     /* Ordinary document with unrelated metadata */
   }
@@ -41,6 +54,7 @@ export interface InsertedPage {
   paper: Paper;
 }
 export interface PaperChanges {
+  backgrounds?: { index: number; paper: Paper }[];
   expandMargins?: boolean;
   compact?: boolean;
   inserted?: InsertedPage[];
@@ -57,7 +71,7 @@ export function pagePositions(sizes: PageSizePt[]) {
 
 export function insertedPages(sizes: PageSizePt[]): InsertedPage[] {
   return sizes.flatMap(({ widthPt, heightPt, paper, sheetId }, index) =>
-    paper ? [{ index, widthPt, heightPt, paper, sheetId }] : []
+    paper ? [{ index, widthPt, heightPt, paper, sheetId }] : [],
   );
 }
 
@@ -85,15 +99,17 @@ export function paperStyle(paper: Paper, zoom: number, x = 0, y = 0): CSSPropert
   const horizontal = 'linear-gradient(' + line + ')';
   const vertical = 'linear-gradient(90deg, ' + line + ')';
   return {
-    backgroundColor: '#fff',
+    backgroundColor: paper.color ?? '#fff',
     backgroundImage:
       pattern === 'blank'
         ? 'none'
-        : pattern === 'grid'
-          ? horizontal + ',' + vertical
-          : pattern === 'lined'
-            ? horizontal
-            : 'radial-gradient(' + color + ' ' + Math.max(0.65, zoom) + 'px, transparent 0)',
+        : pattern === 'diagonal'
+          ? 'linear-gradient(45deg, transparent 48%, ' + color + ' 49% 51%, transparent 52%)'
+          : pattern === 'grid'
+            ? horizontal + ',' + vertical
+            : pattern === 'lined'
+              ? horizontal
+              : 'radial-gradient(' + color + ' ' + Math.max(0.65, zoom) + 'px, transparent 0)',
     backgroundSize: step + 'px ' + step + 'px',
     backgroundPosition: (x % step) + 'px ' + (y % step) + 'px',
   };

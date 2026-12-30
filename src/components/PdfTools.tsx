@@ -1,6 +1,6 @@
+import { PageChoices } from './PageChoices';
 import { useState, useRef } from 'react';
 import {
-  LockKeyholeOpen,
   ArrowDown,
   ArrowUp,
   FilePlus2,
@@ -37,26 +37,39 @@ const tools = {
   image: [FileImage, 'PDF to image', 'Save a page as PNG or JPEG'],
   numbers: [ListOrdered, 'Page numbers', 'Number pages in the footer'],
   watermark: [Stamp, 'Watermark', 'Add a diagonal text stamp'],
-  unlock: [LockKeyholeOpen, 'Remove password', 'Make an editable copy'],
 } as const;
 export type Tool = keyof typeof tools;
-export type Panel = Tool | 'tools' | 'export' | 'clear' | 'reset';
+export type Panel = Tool | 'unlock' | 'tools' | 'export' | 'clear' | 'reset';
 export function ToolGrid({ onChoose }: { onChoose: (tool: Tool) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const primary: Tool[] = ['merge', 'split', 'insert', 'remove'];
+  const visible = expanded
+    ? [...primary, ...(Object.keys(tools) as Tool[]).filter((tool) => !primary.includes(tool))]
+    : primary;
   return (
-    <div className="pdf-tools-grid">
-      {(Object.keys(tools) as Tool[]).map((key) => {
-        const [Icon, label, detail] = tools[key];
-        return (
-          <button key={key} className={'tool-choice choice-' + key} onClick={() => onChoose(key)}>
-            <Icon size={22} strokeWidth={1.75} />
-            <span>
-              <strong>{label}</strong>
-              <small>{detail}</small>
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div className="pdf-tools-grid">
+        {visible.map((key) => {
+          const [Icon, label, detail] = tools[key];
+          return (
+            <button key={key} className={'tool-choice choice-' + key} onClick={() => onChoose(key)}>
+              <Icon size={22} strokeWidth={1.75} />
+              <span>
+                <strong>{label}</strong>
+                <small>{detail}</small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <button
+        className="icon-btn more-tools"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {expanded ? 'Show fewer tools' : 'See 8 more tools'}
+      </button>
+    </>
   );
 }
 
@@ -114,7 +127,7 @@ export function PdfTools({ panel, current, onChoose, onClose, onResult, getBytes
           : tools[panel][1];
   const count = files[0]?.count ?? 0;
   const ranges = ['extract', 'order', 'remove', 'split', 'duplicate', 'numbers', 'watermark'].includes(
-    panel
+    panel,
   );
   const allPages = panel === 'numbers' || panel === 'watermark';
   async function run(task: () => Promise<void>) {
@@ -138,9 +151,9 @@ export function PdfTools({ panel, current, onChoose, onClose, onResult, getBytes
         const doc = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false }).catch(
           (error) => {
             if (error instanceof EncryptedPDFError)
-              throw Error('Use PDF tools → Remove password before processing a protected PDF.');
+              throw Error('Open the protected PDF in a tab and use Remove password before processing it.');
             throw error;
-          }
+          },
         );
         list.push({ name: file.name, file, count: doc.getPageCount() });
       }
@@ -190,7 +203,7 @@ export function PdfTools({ panel, current, onChoose, onClose, onResult, getBytes
           'Opened in a new tab. ' +
             formatFileSize(inputs[0].bytes.length) +
             ' → ' +
-            formatFileSize(results[0].bytes.length)
+            formatFileSize(results[0].bytes.length),
         );
         return;
       }
@@ -292,6 +305,26 @@ export function PdfTools({ panel, current, onChoose, onClose, onResult, getBytes
                       : 'Choose PDF'}
               </button>
             </>
+          )}
+          {ranges && count > 0 && (
+            <PageChoices
+              key={files[0].name + (files[0].file?.lastModified ?? '')}
+              count={count}
+              pages={pages}
+              setPages={setPages}
+              source={async () =>
+                files[0].file ? new Uint8Array(await files[0].file.arrayBuffer()) : getBytes(false)
+              }
+              label={
+                panel === 'remove'
+                  ? 'Select pages to remove'
+                  : panel === 'split'
+                    ? 'Select pages to split after'
+                    : panel === 'order'
+                      ? 'Select pages in their new order'
+                      : 'Select pages'
+              }
+            />
           )}
           {ranges && (
             <>
@@ -427,6 +460,7 @@ export function PdfTools({ panel, current, onChoose, onClose, onResult, getBytes
           )}
         </fieldset>
       )}
+      {busy && <progress aria-label="Processing files" />}
       {error && (
         <div role="alert" className="tool-error">
           {error}

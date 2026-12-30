@@ -134,6 +134,15 @@
 - [x] Organize menu actions by task and close open flyouts on outside clicks and taps.
 - [x] Prevent leftover whiteboard grids and shrinking views by separating the document and cover keys.
 
+## Workspace navigation
+- [x] Home navigation, split reference pane, notes in existing page gaps, colored paper textures, tab cycling, grouped PDF tools with previews, update notices and tab bar shortcuts.
+
+## ComfyPDF v0.7.0
+- [x] Customize page and whiteboard paper color, pattern, spacing, density and opacity.
+- [x] Add split-view tab pairing, tab overflow cycling, a direct autosave toggle and F11 Zen mode.
+- [x] Add notes in the existing page gap and keep PDF tools available from Home and the brand menu.
+- [x] Offer desktop and PWA update notices and document the updated workspace in the README.
+
 ## Future Enhancements
 - [ ] Sidebar page thumbnails
 - [ ] Optional swap of rendering backend to `@embedpdf/pdfium` (Wasm) for 1:1 C++ PDFium parity

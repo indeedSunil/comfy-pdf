@@ -24,13 +24,23 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 ### Password-protected PDFs
 
-Open a protected PDF and enter its password to read it. Choose **Remove password** in the tab bar to make an editable copy. You can also start from **PDF tools → Remove password** and choose a file.
+Open a protected PDF and enter its password to read it. Choose **Remove password** in the tab bar to make an editable copy.
 
 Enter the current password. Some documents require the owner password to allow changes. ComfyPDF opens the unlocked result in a new tab and leaves the original protected. Choose **Save As** to keep the unlocked file. Passwords are processed locally.
 
+### Workspace navigation
+
+Choose **ComfyPDF → Home** to return to the start screen with your tabs open. The tab bar includes Find (Ctrl/Cmd+F) and an **Enable autosave** or **Disable autosave** button for writable files. With two documents open, open a tab’s menu and select **Open in split view**. Paired tabs have a blue underline. Drag the divider to resize the panes and click a reference page to focus its document for editing. Use the arrows beside an overflowing tab strip to cycle through tabs. F11 toggles Zen mode.
+
+Click the existing gap beneath a PDF page to type a single-line note. Gap notes save inside the PDF for reopening in ComfyPDF. Other viewers display the original page dimensions. Choose **ComfyPDF → Paper color & texture** to customize the current page or board.
+
+Home and **ComfyPDF → PDF tools** initially show Merge, Split, Add pages and Remove pages. Choose **See 8 more tools** for the rest. Page operations let you select numbered previews or type ranges. PDF tools are available from Home and the ComfyPDF menu.
+
+Installed desktop builds check GitHub for newer releases and offer a download link. The PWA shows a notice when a new offline version is ready. Save and close all app windows before reopening to activate it.
+
 ### PDF tools and export
 
-- **PDF tools** on Home and in the tab bar offers 13 local actions. Merge, split or compress PDFs. Add, remove, extract, reorder or duplicate pages. Convert images to PDF, export a page as an image, add page numbers or apply a watermark.
+- **PDF tools** on Home and in the ComfyPDF menu offers 12 local actions. Merge, split or compress PDFs. Add, remove, extract, reorder or duplicate pages. Convert images to PDF, export a page as an image, add page numbers or apply a watermark.
 - Page tools accept lists such as `1, 3-5`. Use `5-1` to reverse five pages. Generated PDFs open in new tabs for review. Page assembly skips files with interactive forms and may omit bookmarks. **Add pages** edits the open document directly and supports Undo.
 - Choose **Export** in the top bar or the **ComfyPDF** menu. Export all pages as PDF or a single page as PNG or JPEG at 72, 144, 216 or 288 dpi. Unsaved edits are included. Export keeps your usual Save destination.
 - Turn on **Include side margins** to widen the output and make edge annotations visible in other viewers. This requires uncropped, unrotated pages with a standard origin. At original width, PDFs keep margin edits for ComfyPDF and images show just the page.
@@ -76,7 +86,7 @@ Enter the current password. Some documents require the owner password to allow c
 
 ### Saving, Privacy & Offline First
 
-**Autosave starts off on every platform.** Use Save or Save As to keep your edits. To opt in for writable files, choose **ComfyPDF → Saving & storage → Autosave**. ComfyPDF remembers both On and Off in the current app or browser profile. After upgrading from v0.2.x, turn it on again if desired.
+**Autosave starts off on every platform.** Use Save or Save As to keep your edits. For writable files, use the tab bar’s **Enable autosave** or **Disable autosave** button. ComfyPDF remembers your choice in the current app or browser profile. After upgrading from v0.2.x, turn it on again if desired.
 
 - **Atomic in-place saving (Desktop)** — Overwrites the original PDF safely (`temp -> fsync -> rename`) with optional 1.5s debounced autosave (deferred while actively drawing), external modification conflict detection, and unsaved-change exit prompts. Zero `document (1).pdf` duplicates.
 - **Idempotent PDF standard output** — Writes real ISO 32000 `/Annots` + `/AP` appearance streams using `ef-` deduplication so repeated saves never duplicate annotations or break existing links and forms.

@@ -641,6 +641,7 @@ async fn get_initial_file(state: State<'_, AppState>) -> Result<Option<OpenedPdf
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum ReportTarget {
+    Releases,
     Email,
     Github,
     Project,
@@ -660,6 +661,7 @@ fn report_link(target: ReportTarget) -> String {
     let links: ReportLinks = serde_json::from_str(include_str!("../../src/bug-report.json"))
         .expect("Invalid built-in report links");
     match target {
+        ReportTarget::Releases => "https://github.com/indeedSunil/comfy-pdf/releases/latest".into(),
         ReportTarget::Email => links.email,
         ReportTarget::Github => links.github,
         ReportTarget::Project => links.project,

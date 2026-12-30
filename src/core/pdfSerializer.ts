@@ -1057,6 +1057,7 @@ export async function writeAnnotationsToPdf(
       drawPaper(pdfDoc, page, paper);
     }
   }
+  for(const {index,paper} of changes.backgrounds??[]) drawPaper(pdfDoc,pdfDoc.getPage(index),paper,true);
   if (changes.board) {
     const bounds = boardBounds(annotations, changes.board);
     resizeBoard(pdfDoc, pdfDoc.getPage(0), bounds.width, bounds.height, changes.board, replaced);
@@ -1127,7 +1128,7 @@ export async function writeAnnotationsToPdf(
     const page = pages[annot.pageIndex];
     if (!page) continue;
 
-    if (!changes.expandMargins && isMarginAnnotation(annot, page.getWidth())) {
+    if ((annot.type==="text" && annot.gapNote) || (!changes.expandMargins && isMarginAnnotation(annot, page.getWidth()))) {
       marginAnnotations.push(annot);
       continue;
     }

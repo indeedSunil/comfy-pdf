@@ -52,6 +52,7 @@ interface PendingSelectionPayload {
 }
 
 export interface PdfViewportProps {
+  onGapNote?:(page:number,text:string)=>void;
   protectedPdf?: boolean;
   tabKey: string;
   pdfDoc: PDFDocumentProxy;
@@ -160,6 +161,7 @@ function findLastPageStartingBefore(relTops: Float64Array, relY: number): number
 }
 
 export function PdfViewport({
+  onGapNote,
   protectedPdf,
   tabKey,
   pdfDoc,
@@ -1176,9 +1178,11 @@ export function PdfViewport({
             <PdfPageView
               key={`${tabKey}-${page.pageNumber}-${page.sheetId ?? page.sourceNumber ?? page.pageNumber}`}
               pdfDoc={pdfDoc}
+              gapAction={!protectedPdf && page.pageNumber<pageSizes.length ? text=>onGapNote?.(page.pageNumber,text):undefined}
               protectedPdf={protectedPdf}
               whiteMargins={whiteMargins}
               sourceNumber={page.sourceNumber}
+              sheetTint={page.background ? paperStyle(page.background,zoom):undefined}
               paperBackground={page.paper ? paperStyle(page.paper, zoom) : undefined}
               findQuery={findMatch?.query ?? ''}
               activeMatch={findMatch?.page === page.pageNumber ? findMatch : null}

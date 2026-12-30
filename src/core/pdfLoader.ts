@@ -39,6 +39,7 @@ export function shouldUseVectorFontPaths(): boolean {
 }
 
 export interface PageSizePt {
+  background?: import('./paper').Paper;
   sourceNumber?: number;
   sheetId?: string;
   paper?: import('./paper').Paper;

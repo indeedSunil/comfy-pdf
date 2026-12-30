@@ -148,6 +148,8 @@ function constrainShapeEndpoint(
 }
 
 interface PdfPageViewProps {
+  sheetTint?:CSSProperties;
+  gapAction?:(text:string)=>void;
   protectedPdf?: boolean;
   findQuery: string;
   activeMatch: FindMatch | null;
@@ -215,6 +217,7 @@ interface PdfPageViewProps {
 }
 
 export const PdfPageView = memo(function PdfPageView({
+  sheetTint,gapAction,
   protectedPdf,
   findQuery,
   activeMatch,
@@ -334,7 +337,7 @@ export const PdfPageView = memo(function PdfPageView({
   );
 
   const texts = useMemo(
-    () => annotations.filter((a): a is TextAnnotation => a.type === 'text'),
+    () => annotations.filter((a): a is TextAnnotation => a.type === 'text' && !a.gapNote),
     [annotations]
   );
 
@@ -1142,6 +1145,7 @@ export const PdfPageView = memo(function PdfPageView({
       onClick={handlePageClick}
       onDoubleClick={handlePageDoubleClick}
     >
+      {gapAction && <input className="gap-note" aria-label={'Note below page '+pageNumber} placeholder="Write in the gap…" value={(annotations.find(a=>a.type==='text'&&a.gapNote) as TextAnnotation|undefined)?.text??''} onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} onChange={e=>gapAction(e.target.value)}/>}
       <div
         className={`pdf-margin-surface ${whiteMargins ? "white-wings" : ""} ${showMarginGuides ? 'guides-visible' : ''}`}
         style={{
@@ -1161,6 +1165,7 @@ export const PdfPageView = memo(function PdfPageView({
       </div>
 
       <div className="pdf-page-sheet" style={paperBackground}>
+        {sheetTint && <div className="sheet-tint" style={sheetTint}/>}
         {isVisible && !paperBackground && <canvas ref={canvasRef} className="pdf-page-canvas" />}
 
         {isVisible && (

@@ -19,8 +19,13 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `src/core/pdfPassword.ts` loads LibPDF only for explicit password removal. Require successful authentication and owner or modify access. Open a separate editable tab without the source handle or automatic browser storage. `tests/pdfPassword.test.ts` covers these checks and input preservation.
 - `src/components/Toolbar.tsx` groups the brand menu into document commands, view, storage, help and reset. Dismiss open menus in the capture phase of pointerdown. The workspace must use distinct React keys for documents and covers, even for one tab. Shared keys orphaned whiteboard elements when switching tabs.
 
+### Workspace navigation
+- `ReferencePane.tsx` in src/components displays an independently paged second tab with PDF.js. Edited tabs use an in-memory PDF snapshot.
+- `PageChoices.tsx` renders eight bounded thumbnails at a time. `UpdateNotice.tsx` checks waiting service workers and desktop GitHub releases. The releases target opens a fixed download URL via the existing native link handler.
+- Home clears the active tab selection. Gap inputs use private text annotations in /EFMarginData and preserve page dimensions. Page backgrounds use vector textures and color, with a multiply blend for existing PDF content. Split tabs support focus switching, a draggable divider and context menus.
+
 ### PDF tools and workspace
-- `src/components/PdfTools.tsx` — Shared 13-tool grid on Home and in the editor, file and range controls, export options and separate destructive confirmations. Add pages reuses PaperDialog.
+- `src/components/PdfTools.tsx` — Shared 12-tool grid on Home and in the editor, file and range controls, export options and separate destructive confirmations. Add pages reuses PaperDialog.
 - `src/core/pdfTools.ts` — Local page assembly, ordered ranges, split, merge, conversion from images, numbering, watermarking and lossless object stream compression. Page assembly remaps margin data, assigns fresh IDs on duplicates and declines interactive forms.
 - `src/core/exportFile.ts` — Explicit PDF export or PDF.js rendering of a selected page to PNG/JPEG. Desktop `src-tauri/src/lib.rs` handles raw `export_page_image` with a native picker, PNG/JPEG header and extension checks and atomic write. Export keeps the current save target.
 - `src/core/pdfSerializer.ts` — Native arrow line endings and optional expanded export. Translate page content and annotation geometry into a wider page for external viewers. Normal saves retain private margins.
@@ -135,6 +140,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 
 ## Current Milestone Status
 - [x] ComfyPDF v0.6.0 — Password prompts, permission-aware password removal, categorized menus, whiteboard tab isolation, Zen mode, PDF tools, arrows, per-tab covers, export and confirmed resets.
+- [x] ComfyPDF v0.7.0 — Custom page and whiteboard colors/textures, browser-style tab split and cycling, explicit autosave state in the tab bar, page-gap notes, focused PDF tools, F11 Zen mode, update notices and grouped tool previews.
 - [x] Notebook and whiteboard milestone — New and insertable templates, white margins, edge highlights, linked highlight notes, Markdown, custom draw widths and reusable infinite whiteboards.
 - [x] M0: Project setup, token-saving docs, legal clean-room study, PDF inspector (Complete)
 - [x] M1: Minimal Electron + Vite shell, atomic in-place file service, virtualized viewport & compositor focal zoom (Complete)

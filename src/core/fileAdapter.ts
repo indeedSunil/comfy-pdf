@@ -9,7 +9,7 @@ import {
 
 export { base64ToBytes, bytesToBase64 };
 
-export function openBugReport(target: 'email' | 'github' | 'project' | 'review'): Promise<void> {
+export function openBugReport(target: 'email' | 'github' | 'project' | 'review' | 'releases'): Promise<void> {
   return invoke<void>('open_bug_report', { target });
 }
 

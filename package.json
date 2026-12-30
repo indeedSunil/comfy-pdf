@@ -1,6 +1,6 @@
 {
   "name": "comfypdf",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Fast, open-source PDF editor with smooth focal zoom, wet ink, shapes, images, side margins, and atomic in-place autosave.",
   "license": "GPL-3.0-only",
   "repository": {

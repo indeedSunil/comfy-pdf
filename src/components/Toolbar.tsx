@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
-  ArrowLeft,
+  House, Columns2, Timer, ArrowLeft,
   ChevronRight,
   SlidersHorizontal,
   HardDrive,
@@ -72,6 +72,7 @@ import {
 import type { WebStorageConsent } from '../core/webStorage';
 
 interface ToolbarProps {
+  onHome:()=>void; onSplit:()=>void; split:boolean;
   tabs: Omit<TabBarProps, 'brand' | 'actions'>;
   protectedPdf: boolean;
   onUnlock: () => void;
@@ -98,6 +99,7 @@ interface ToolbarProps {
   sideMarginsExpanded: boolean;
   whiteMargins: boolean;
   board: boolean;
+  onBackground:()=>void;
   onPaper: () => void;
   onToggleWhiteMargins: () => void;
   sidebarOpen: boolean;
@@ -173,6 +175,7 @@ function formatSaveStatusText(
 }
 
 export function Toolbar({
+  onHome,onSplit,split,
   tabs,
   protectedPdf,
   onUnlock,
@@ -199,7 +202,7 @@ export function Toolbar({
   sideMarginsExpanded,
   whiteMargins,
   board,
-  onPaper,
+  onBackground,onPaper,
   onToggleWhiteMargins,
   sidebarOpen,
   toolMode,
@@ -470,6 +473,8 @@ export function Toolbar({
               )}
               {(!board || hasDocument) && (
                 <div className="menu-group">
+                {hasDocument && !protectedPdf && <button className="menu-action-item" onClick={()=>runAction(onBackground)}><Grid2X2/>Paper color & texture</button>}
+                <button className="menu-action-item" onClick={()=>runAction(onHome)}><House/>Home</button>
                   <h3>{board ? 'Whiteboard' : hasDocument ? 'Document' : 'Workspace'}</h3>
                   {protectedPdf && (
                     <button className="menu-action-item" onClick={() => runAction(onUnlock)}>
@@ -583,10 +588,9 @@ export function Toolbar({
                     <span>Autosave</span>
                     <button
                       type="button"
-                      className={`menu-toggle-pill ${autosaveEnabled && canSaveInPlace ? 'on' : ''}`}
+                      className={`menu-toggle-pill ${autosaveEnabled ? 'on' : ''}`}
                       aria-label="Autosave"
-                      aria-pressed={canSaveInPlace && autosaveEnabled}
-                      disabled={!canSaveInPlace}
+                      aria-pressed={autosaveEnabled}
                       title={
                         !canSaveInPlace && isWebRuntime
                           ? 'Enable browser storage to use autosave'
@@ -594,7 +598,7 @@ export function Toolbar({
                       }
                       onClick={onToggleAutosave}
                     >
-                      {canSaveInPlace && autosaveEnabled ? 'On' : 'Off'}
+                      {autosaveEnabled ? 'On' : 'Off'}
                     </button>
                   </div>
 
@@ -786,6 +790,9 @@ export function Toolbar({
         brand={brand}
         actions={
           <div className="workspace-actions">
+            {hasDocument && !board && <button className="icon-btn find-top" aria-label="Find in PDF" title="Find in PDF (Ctrl+F)" onClick={onFind}><Search size={16}/></button>}
+            {hasDocument && !protectedPdf && <button className="icon-btn autosave-control" aria-pressed={autosaveEnabled} title={autosaveEnabled?'Disable autosave':'Enable autosave for writable files'} onClick={onToggleAutosave}><Timer size={15}/>{autosaveEnabled?'Disable autosave':'Enable autosave'}</button>}
+            {hasDocument && tabs.tabs.length>1 && <button className="icon-btn" aria-pressed={split} title="Split view" onClick={onSplit}><Columns2 size={16}/></button>}
             {hasDocument && !zen && (
               <>
                 <div className="desktop-nav">{navigation}</div>
@@ -831,12 +838,6 @@ export function Toolbar({
                   </button>
                 )}
               </>
-            )}
-            {!zen && hasDocument && !board && !protectedPdf && (
-              <button className="icon-btn top-tools" title="PDF tools" onClick={onTools}>
-                <LayoutGrid size={16} />
-                <span>PDF tools</span>
-              </button>
             )}
             {hasDocument && (
               <button
