@@ -170,12 +170,13 @@ export async function writeAnnotationsOffThread(
   pdfBytes: Uint8Array,
   annotations: Annotation[],
   deletedKeys: Set<string>,
-  allowDetachSource = false
+  allowDetachSource = false,
+  changes?: import('./paper').PaperChanges
 ): Promise<Uint8Array> {
   const worker = getOrCreateWorker();
   if (!worker) {
     const { writeAnnotationsToPdf } = await import('./pdfSerializer');
-    return writeAnnotationsToPdf(pdfBytes, annotations, deletedKeys);
+    return writeAnnotationsToPdf(pdfBytes, annotations, deletedKeys, changes);
   }
 
   const res = await dispatchJob(worker, {
@@ -183,6 +184,7 @@ export async function writeAnnotationsOffThread(
     kind: 'write',
     pdfBuffer: toDetachedTransferBuffer(pdfBytes, allowDetachSource),
     annotations,
+    changes,
     deletedKeys: Array.from(deletedKeys),
   });
 

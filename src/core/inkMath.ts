@@ -1,3 +1,4 @@
+import { hitTestShape } from './shapeGeometry';
 import { getStroke } from 'perfect-freehand';
 import { pdfToScreen, screenToPdf, type PdfPoint } from './coords';
 import type {
@@ -291,6 +292,7 @@ export function hitTestShapeAnnotation(
   const hitR = radiusPdf + shape.strokeWidth * 0.6;
   const hitRSq = hitR * hitR;
 
+  if (shape.shapeKind === 'arrow') return hitTestShape(shape,pointPdf,radiusPdf);
   if (shape.shapeKind === 'line') {
     return (
       pointToSegmentDistanceSq(

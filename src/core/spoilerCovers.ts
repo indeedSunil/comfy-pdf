@@ -2,7 +2,6 @@ export const DEFAULT_COVER_COLOR = '#303030';
 export const DEFAULT_COVER_WIDTH = 480;
 export const DEFAULT_COVER_HEIGHT = 240;
 export const MIN_COVER_SIZE = 40;
-export const SPOILER_STORAGE_KEY = 'edgeflow.spoilerCovers.v1';
 
 export const SPOILER_COLOR_PRESETS = [
   { name: 'Charcoal (Default)', hex: '#303030' },
@@ -37,23 +36,14 @@ export interface SpoilerCoverItem {
   hidden: boolean;
 }
 
+export function toggleCovers(covers: SpoilerCoverItem[]): SpoilerCoverItem[] {
+  const hide = covers.some(c => !c.hidden);
+  return covers.map(c => ({...c, hidden:hide}));
+}
+
 export interface SpoilerBounds {
   width: number;
   height: number;
-}
-
-export interface PersistedSpoilerState {
-  covers: SpoilerCoverItem[];
-  globalHidden: boolean;
-}
-
-function clampOpacity(val: number): number {
-  if (!Number.isFinite(val)) return 1;
-  return Math.min(1, Math.max(0.1, Number(val.toFixed(2))));
-}
-
-function isHexColor(val: unknown): val is string {
-  return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val);
 }
 
 export function clampCoverGeometry(
@@ -189,95 +179,4 @@ export function resizeCoverFromEdge(
     width: Math.round(width),
     height: Math.round(height),
   };
-}
-
-export function loadSpoilerCovers(storage?: Pick<Storage, 'getItem'> | null): PersistedSpoilerState {
-  const store =
-    storage !== undefined
-      ? storage
-      : typeof window !== 'undefined'
-        ? (() => {
-            try {
-              return window.localStorage;
-            } catch {
-              return null;
-            }
-          })()
-        : null;
-
-  if (!store) return { covers: [], globalHidden: false };
-
-  let raw: string | null = null;
-  try {
-    raw = store.getItem(SPOILER_STORAGE_KEY);
-  } catch {
-    return { covers: [], globalHidden: false };
-  }
-  if (!raw) return { covers: [], globalHidden: false };
-
-  try {
-    const parsed = JSON.parse(raw) as { covers?: unknown[]; globalHidden?: unknown };
-    if (!parsed || typeof parsed !== 'object') return { covers: [], globalHidden: false };
-    const globalHidden = typeof parsed.globalHidden === 'boolean' ? parsed.globalHidden : false;
-    const covers: SpoilerCoverItem[] = [];
-    if (Array.isArray(parsed.covers)) {
-      for (const item of parsed.covers) {
-        if (!item || typeof item !== 'object') continue;
-        const c = item as Record<string, unknown>;
-        if (typeof c.id !== 'string' || !c.id) continue;
-        const x = typeof c.x === 'number' && Number.isFinite(c.x) ? Math.max(0, c.x) : 80;
-        const y = typeof c.y === 'number' && Number.isFinite(c.y) ? Math.max(0, c.y) : 80;
-        const width =
-          typeof c.width === 'number' && Number.isFinite(c.width)
-            ? Math.max(MIN_COVER_SIZE, c.width)
-            : DEFAULT_COVER_WIDTH;
-        const height =
-          typeof c.height === 'number' && Number.isFinite(c.height)
-            ? Math.max(MIN_COVER_SIZE, c.height)
-            : DEFAULT_COVER_HEIGHT;
-        covers.push({
-          id: c.id,
-          x,
-          y,
-          width,
-          height,
-          color: isHexColor(c.color) ? c.color : DEFAULT_COVER_COLOR,
-          opacity: typeof c.opacity === 'number' ? clampOpacity(c.opacity) : 1,
-          locked: Boolean(c.locked),
-          clickThrough: Boolean(c.clickThrough),
-          curtain: Boolean(c.curtain),
-          hidden: Boolean(c.hidden),
-        });
-      }
-    }
-    return { covers, globalHidden };
-  } catch {
-    return { covers: [], globalHidden: false };
-  }
-}
-
-export function saveSpoilerCovers(
-  covers: SpoilerCoverItem[],
-  globalHidden: boolean,
-  storage?: Pick<Storage, 'setItem'> | null
-): void {
-  const store =
-    storage !== undefined
-      ? storage
-      : typeof window !== 'undefined'
-        ? (() => {
-            try {
-              return window.localStorage;
-            } catch {
-              return null;
-            }
-          })()
-        : null;
-
-  if (!store) return;
-  try {
-    store.setItem(SPOILER_STORAGE_KEY, JSON.stringify({ covers, globalHidden }));
-  } catch {
-    // Ignore storage errors
-  }
 }

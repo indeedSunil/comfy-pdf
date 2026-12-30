@@ -39,12 +39,16 @@ export function shouldUseVectorFontPaths(): boolean {
 }
 
 export interface PageSizePt {
+  sourceNumber?: number;
+  sheetId?: string;
+  paper?: import('./paper').Paper;
   pageNumber: number;
   widthPt: number;
   heightPt: number;
 }
 
 export interface LoadPdfOptions {
+  onPassword?: (incorrect: boolean) => Promise<string | null>;
   onProgress?: (loaded: number, total: number) => void;
 }
 
@@ -112,6 +116,14 @@ export async function loadPdfDocument(
       isImageDecoderSupported: false,
       maxImageSize: 16_777_216,
     });
+
+    if (options?.onPassword) {
+      const ask = options.onPassword;
+      loadingTask.onPassword = (respond: (value: string | Error) => void, reason: number) => {
+        void ask(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD)
+          .then(value => respond(value ?? new Error('Password entry cancelled.')), respond);
+      };
+    }
 
     if (options?.onProgress) {
       loadingTask.onProgress = (prog: { loaded: number; total: number }) => {

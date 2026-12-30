@@ -22,27 +22,49 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 ## Features
 
+### Password-protected PDFs
+
+Open a protected PDF and enter its password to read it. Choose **Remove password** in the tab bar to make an editable copy. You can also start from **PDF tools → Remove password** and choose a file.
+
+Enter the current password. Some documents require the owner password to allow changes. ComfyPDF opens the unlocked result in a new tab and leaves the original protected. Choose **Save As** to keep the unlocked file. Passwords are processed locally.
+
+### PDF tools and export
+
+- **PDF tools** on Home and in the tab bar offers 13 local actions. Merge, split or compress PDFs. Add, remove, extract, reorder or duplicate pages. Convert images to PDF, export a page as an image, add page numbers or apply a watermark.
+- Page tools accept lists such as `1, 3-5`. Use `5-1` to reverse five pages. Generated PDFs open in new tabs for review. Page assembly skips files with interactive forms and may omit bookmarks. **Add pages** edits the open document directly and supports Undo.
+- Choose **Export** in the top bar or the **ComfyPDF** menu. Export all pages as PDF or a single page as PNG or JPEG at 72, 144, 216 or 288 dpi. Unsaved edits are included. Export keeps your usual Save destination.
+- Turn on **Include side margins** to widen the output and make edge annotations visible in other viewers. This requires uncropped, unrotated pages with a standard origin. At original width, PDFs keep margin edits for ComfyPDF and images show just the page.
+- Under **ComfyPDF → Clear & reset**, **Clear all annotations** erases editable annotations across every page, including side notes. **Reset PDF** restores the document as it was when you opened the tab, including original annotations. Both ask for confirmation and support Undo. Your autosave preference still applies.
+- **Zen mode** keeps tabs and core editing tools visible and requests fullscreen where supported. Use **Exit Zen** or press Escape to leave.
+
+### Notebooks and whiteboards
+
+- Choose **New PDF** on the welcome screen or from **+**. Start with blank, lined, grid or dotted paper. Choose A4, Letter or A5 and adjust orientation, spacing, density and opacity.
+- Choose **Insert page** beside the page number or in **ComfyPDF**. Insert before or after any page and match its size or choose a new size. Undo and redo also work for page insertion.
+- Choose **Whiteboard** on the welcome screen or **+ → Infinite whiteboard**. Pan with the hand or by dragging empty space in Select mode. Use the wheel to pan, Ctrl/Cmd + wheel to zoom, and **Fit drawing** to return to your work. Use the grid icon to change the background. Saving creates a single PDF page sized to the drawing. Reopen it in ComfyPDF to continue on the infinite canvas.
+
 ### Reading & Performance
-- **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **More (…) → Start tour**.
+- **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **ComfyPDF → Help & feedback → Start tour**.
 - **Multi-tab workspace** — Use **+** on the tab bar to open another PDF. Drag PDFs anywhere into the window, switch tabs with `Ctrl + Tab`, or close one with `Ctrl + W`. A dot marks unsaved changes.
-- **Find in PDF** — Press `Ctrl + F` (`⌘ + F` on Mac) or choose **More (…) → Find in PDF** to search all pages with selectable text. Use `Enter` and `Shift + Enter` to move between matches. Press `Esc` to clear the temporary highlights and close Find. Image-only scans need an OCR text layer.
+- **Find in PDF** — Press `Ctrl + F` (`⌘ + F` on Mac) or choose **ComfyPDF → Find in PDF** to search all pages with selectable text. Use `Enter` and `Shift + Enter` to move between matches. Press `Esc` to clear the temporary highlights and close Find. Image-only scans need an OCR text layer.
 - **Chapters & metadata sidebar (`Ctrl + B`)** — Searchable, recursive table-of-contents (**Chapters**) tree that starts collapsed and expands only the chapter you click, plus a PDF **Info** inspector (file size, page count/dimensions, title, author, PDF version, dates, and location).
-- **Per-PDF remembered settings** — Each PDF independently remembers its own zoom level, last page, scroll position, side-margin state, sidebar state/tab, and tool colors/styles without leaking across unrelated documents.
+- **Remembered settings** — Fonts, sizes, shape choices and colors carry across tabs and restarts. Zoom, reading position, side margins and the sidebar stay specific to each PDF.
 - **Smooth centered zooming** — GPU-composited `Ctrl + Wheel` / pinch zoom anchored at the horizontal center (no rightward drift or 1-frame snap), preset zoom dropdown, and a toggling Fit-Width button.
 - **Large-PDF speed & crisp text** — O(log N) windowed DOM page virtualization, isolated per-tab PDF.js workers, deferred text-layer creation while scrolling, off-thread `pdf-lib` Web Worker serialization, raw binary Tauri IPC, 2× minimum supersampled rasterization (crisp even below 150% zoom), and vector glyph fallback on WebKit2GTK to eliminate missing-glyph boxes.
-- **Dark & Light modes** — Choose **More (…) → Appearance → Dark** or **Light** to change the toolbar, sidebar, menus and dialogs.
-- **Flexible toolbar layout** — Move the floating toolbar between **Top Bar** and **Bottom Dock** from the **More (…)** menu. Responsive wrapping keeps controls usable on narrow and half-screen windows.
+- **Dark & Light modes** — Choose **ComfyPDF → View & layout → Appearance → Dark** or **Light** to change the toolbar, sidebar, menus and dialogs.
+- **Flexible toolbar layout** — Move the floating toolbar between **Top Bar** and **Bottom Dock** under **ComfyPDF → View & layout**. Responsive wrapping keeps controls usable on narrow and half-screen windows.
 
 ### Annotations & Borderless Side Margins
-- **Highlighter (`H`)** — Select text to snap to words, or drag across a scan or image to mark an area without OCR. Drag horizontally for one line or diagonally for a larger rectangle. Both save as standard PDF highlights.
-- **Wet-ink pen (`D`)** — Coalesced high-frequency pointer sampling with `perfect-freehand` variable-width ribbons, custom pen-nib cursor, colors, widths, and **`Shift` + Draw** for perfectly straight lines.
+- **Highlighter (`H`)** — Select text to snap to words, or drag across a scan or image to mark an area without OCR. Drag horizontally for one line or diagonally for a larger rectangle. Use Select to click a highlight and choose **Add note**. A small speech bubble marks a linked note. On-page highlights save as standard PDF annotations.
+- **Wet-ink pen (`D`)** — Enter a thickness from 0.5 to 24 pt, including decimals, or choose a preset. Coalesced high-frequency pointer sampling with `perfect-freehand` variable-width ribbons, custom pen-nib cursor, colors, widths, and **`Shift` + Draw** for perfectly straight lines.
 - **Dual vector eraser (`E`)** — Switch between **Whole-stroke** erasure and **Part-by-part** analytical circle-clipping erasure with adjustable radius.
 - **Formatted text boxes (`T`)** — Click a box to edit it. Select words to change their **bold**, *italic*, underline, font, size or color. With no selection, changes apply to the next text you type. Drag the toolbar grip to move the box and the right edge to change its width. Long pastes scroll inside the editor. ComfyPDF saves the entire text and warns when it extends beyond the page.
+- **Markdown** — Open the arrow beside Text, choose **Add Markdown**, then tap the page. Preview headings, lists, bold, italics, inline code and quotes before inserting. Select the box and choose **Edit Markdown** to revise the source. Directly typing or formatting the rendered text converts it to ordinary styled text.
 - **Font choices** — Choose Sans, Serif, Mono, DM Sans, Lora, Playfair Display, IBM Plex Mono or Caveat. Type a size from 6 to 144 pt (including decimals) and press Enter, or pick a preset. The arrows beside Text and Note set separate defaults for each PDF. The five added families are bundled for offline use.
-- **Shapes (`S`)** — Native `/Square`, `/Circle`, and `/Line` with outline, fill, and borderless toggles, `Shift` aspect/45° angle lock, and resize handles. In Select mode, click the outline or filled area to unlock a shape, then drag to move or resize it. Click away or press `Esc` to lock text and shapes again.
+- **Shapes (`S`)** — Rectangles, ellipses, lines and arrows with outline, fill, and borderless toggles, `Shift` aspect/45° angle lock, and resize handles. In Select mode, click the outline or filled area to unlock a shape, then drag to move or resize it. Click away or press `Esc` to lock text and shapes again.
 - **Sticky notes (`N`)** — Click a colored pin to edit a note. Choose a font and size for the whole note. ComfyPDF remembers these choices when you reopen the PDF. Other viewers control their own note popups. Drag the pin or the open note’s header to move it.
 - **Images (`I`)** — Insert PNG/JPEG/WebP/GIF/BMP via file picker, drag-and-drop at cursor, or `Ctrl + V` clipboard paste (`/Stamp` + `/AP`, movable and aspect-locked corner resize).
-- **Borderless side-margin gutters** — Expand the outer left and right margins to draw, write, pin notes, or drop images *outside* the PDF page without altering PDF page dimensions (persisted privately inside `/EFMarginData`). Margin text has no clunky background box and automatically adapts black/white contrast for Dark and Light mode.
+- **Borderless side-margin gutters** — Choose **ComfyPDF → View & layout → White margins** for white space beside the page even in dark mode. Expand the outer left and right margins to highlight, draw, write, pin notes, or drop images *outside* the PDF page without altering PDF page dimensions (persisted privately inside `/EFMarginData`). Margin text has no clunky background box and automatically adapts black/white contrast for Dark and Light mode.
 - **Single-placement flow & history** — Placing text, a sticky note or a shape automatically returns to Select/Scroll mode; full **Undo / Redo** (`Ctrl + Z` / `Ctrl + Y`).
 
 <p align="center">
@@ -50,15 +72,15 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 </p>
 
 ### Active-Recall Study Tools
-- **Spoiler Cover overlays** — Floating study boxes and full-width reading curtains to hide answers during active recall. Move, 8-edge resize, lock, toggle click-through, pick custom colors and opacity, duplicate, and hide/restore globally (`Ctrl + Alt + H` / `Ctrl + Alt + U`) without modifying the PDF.
+- **Spoiler Cover overlays** — Floating study boxes and full-width reading curtains to hide answers during active recall. Move, 8-edge resize, lock, toggle click-through, pick custom colors and opacity, duplicate, and hide or restore covers in the active tab (`Ctrl + Alt + H` / `Ctrl + Alt + U`) without modifying the PDF. Click an unlocked cover to hide it. Closing the tab discards its covers.
 
 ### Saving, Privacy & Offline First
 
-**Autosave starts off on every platform.** Use Save or Save As to keep your edits. To opt in for writable files, choose **More (…) → Autosave**. ComfyPDF remembers both On and Off in the current app or browser profile. After upgrading from v0.2.x, turn it on again if desired.
+**Autosave starts off on every platform.** Use Save or Save As to keep your edits. To opt in for writable files, choose **ComfyPDF → Saving & storage → Autosave**. ComfyPDF remembers both On and Off in the current app or browser profile. After upgrading from v0.2.x, turn it on again if desired.
 
 - **Atomic in-place saving (Desktop)** — Overwrites the original PDF safely (`temp -> fsync -> rename`) with optional 1.5s debounced autosave (deferred while actively drawing), external modification conflict detection, and unsaved-change exit prompts. Zero `document (1).pdf` duplicates.
 - **Idempotent PDF standard output** — Writes real ISO 32000 `/Annots` + `/AP` appearance streams using `ef-` deduplication so repeated saves never duplicate annotations or break existing links and forms.
-- **Opt-in persistent browser storage (Web & Extensions)** — Use **More (…) → Browser Storage → Enable** to save local copies and reopen them from the welcome screen. This does not turn on autosave. The offline editor cache excludes your documents. Also supports Chromium File System Access in-place saving and `?src=` PDF URL opening from the extension context menu.
+- **Opt-in persistent browser storage (Web & Extensions)** — Use **ComfyPDF → Saving & storage → Browser storage → Enable** to save local copies and reopen them from the welcome screen. This does not turn on autosave. The offline editor cache excludes your documents. Also supports Chromium File System Access in-place saving and `?src=` PDF URL opening from the extension context menu.
 - **100% local, zero telemetry** — Your PDFs never leave your device.
 
 ---
@@ -67,7 +89,7 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 Open [ComfyPDF](https://comfypdf.indeedsunil.dev/) online once and let the editor finish downloading. After that you can launch it offline, open local PDFs and annotate them.
 
-- **Desktop and Android** — Choose **More (…) → Install ComfyPDF** in a supporting browser such as Chrome or Edge.
+- **Desktop and Android** — Choose **ComfyPDF → Help & feedback → Install ComfyPDF** in a supporting browser such as Chrome or Edge.
 - **iPhone and iPad** — In Safari, choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown.
 - **Mac Safari** — Choose **File → Add to Dock**.
 
@@ -113,8 +135,8 @@ ail-cli integrate ./ComfyPDF*.AppImage
 | `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
 | `V` / `H` / `D` / `T` / `S` / `N` / `I` / `E` | Select / Highlight / Draw / Text / Shape / Note / Image / Eraser |
 | `Shift` + Draw or Line | Straight line or 45° snap |
-| `Ctrl + Alt + H` | Show or hide all Spoiler Covers |
-| `Ctrl + Alt + U` | Disable click-through on all Spoiler Covers |
+| `Ctrl + Alt + H` | Show or hide this tab’s Spoiler Covers |
+| `Ctrl + Alt + U` | Disable click-through on this tab’s Spoiler Covers |
 
 ---
 
@@ -144,7 +166,7 @@ npm run typecheck && npm test && npm run tauri:test
 
 ## Report a bug
 
-Select the **bug icon** beside **More (…)** on the toolbar. You can [email contact@indeedsunil.dev](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report) or [create a GitHub issue](https://github.com/indeedSunil/comfy-pdf/issues/new).
+Choose **ComfyPDF → Help & feedback** before the first tab. You can [email contact@indeedsunil.dev](mailto:contact@indeedsunil.dev?subject=ComfyPDF%20bug%20report) or [create a GitHub issue](https://github.com/indeedSunil/comfy-pdf/issues/new).
 
 Include your device, what you did, and what you expected. GitHub issues are public. ComfyPDF never attaches documents or logs.
 

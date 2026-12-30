@@ -7,7 +7,7 @@ import type { Annotation } from '../types/annotations';
 export function isMarginAnnotation(annot: Annotation, pageWidthPt: number): boolean {
   switch (annot.type) {
     case 'highlight':
-      return false;
+      return annot.quads.some(q => q[0] < 0 || q[2] > pageWidthPt || q[4] < 0 || q[6] > pageWidthPt);
     case 'note':
       return annot.x < -1 || annot.x > pageWidthPt + 1;
     case 'text':

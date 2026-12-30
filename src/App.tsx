@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Compass, FileText, FolderOpen } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { defaultPaper, insertedPages, insertSheet, pagePositions, readBoard, type InsertedPage, type Paper } from './core/paper';
+import { boardBounds } from './core/board';
+import { Whiteboard } from './components/Whiteboard';
+import { NewTabDialog, PaperDialog } from './components/PaperDialog';
+import { PasswordDialog, type PasswordRequest } from './components/PasswordDialog';
+import { MarkdownDialog } from './components/MarkdownDialog';
+import { Compass, FilePlus2, FolderOpen, Presentation } from 'lucide-react';
 import { shouldOfferTour, StartTour } from './components/StartTour';
 import appIcon from './favicon.svg';
 import { clampZoom, fitPageZoom, type PdfPoint } from './core/coords';
@@ -49,6 +55,8 @@ import {
   writeAnnotationsOffThread,
 } from './core/pdfSerializerClient';
 import {
+  loadToolDefaults,
+  rememberToolDefaults,
   getDefaultDocumentSettings,
   getDefaultPreferences,
   getDocumentSettingsKey,
@@ -60,8 +68,7 @@ import {
 } from './core/preferences';
 import {
   createDefaultCover,
-  loadSpoilerCovers,
-  saveSpoilerCovers,
+  toggleCovers,
   type SpoilerCoverItem,
 } from './core/spoilerCovers';
 import { ConfirmExitDialog } from './components/ConfirmExitDialog';
@@ -72,10 +79,13 @@ import type { FindMatch } from './core/pdfSearch';
 import { PdfSidebar, type SidebarTab } from './components/PdfSidebar';
 import { PdfViewport } from './components/PdfViewport';
 import { SpoilerCoverLayer } from './components/SpoilerCoverLayer';
-import { TabBar } from './components/TabBar';
+import { useZenMode } from './components/useZenMode';
+import { PdfTools,ToolGrid,type Panel,type Tool } from './components/PdfTools';
+import { isMarginAnnotation } from './core/annotationData';
 import { Toolbar } from './components/Toolbar';
 import { WindowResizeHandles } from './components/WindowResizeHandles';
 import {
+  isLine,
   SIDE_MARGIN_PT,
   type EraserMode,
   type HighlightAnnotation,
@@ -119,6 +129,9 @@ function inferImageMimeFromPath(filePath: string): string | null {
 }
 
 interface TabRuntime {
+  original?: HistorySnapshot;
+  compact?: boolean;
+  detached?: boolean;
   viewportWidth: number;
   hydration: Promise<Error | null>;
   inFlightPromise: Promise<boolean> | null;
@@ -142,7 +155,16 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }
 
+function snapshot(tab: PdfTabState): HistorySnapshot {
+  const { annotations, deletedKeys, board, pageSizes } = tab;
+  return { annotations, deletedKeys, board, pageSizes };
+}
+
 export default function App() {
+  const [passwordRequests, setPasswordRequests] = useState<PasswordRequest[]>([]);
+  const [panel,setPanel] = useState<Panel|null>(null);
+  const [dialog, setDialog] = useState<'tab' | 'new' | 'insert' | 'board' | null>(null);
+  const [markdown, setMarkdown] = useState<TextAnnotation | null>(null);
   const [tabs, setTabs] = useState<PdfTabState[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [findRequest, setFindRequest] = useState<{ tabId: string; seq: number } | null>(null);
@@ -186,18 +208,8 @@ export default function App() {
   // Active interaction mode always starts in Select/Scroll rather than getting stuck on a tool
   const [toolMode, setToolMode] = useState<ToolMode>('select');
 
-  // Lightweight local-only Spoiler Cover state (never mutates PDF bytes or triggers autosave)
-  const [initialSpoilerState] = useState(loadSpoilerCovers);
-  const [spoilerCovers, setSpoilerCovers] = useState<SpoilerCoverItem[]>(
-    initialSpoilerState.covers
-  );
-  const [spoilersGlobalHidden, setSpoilersGlobalHidden] = useState<boolean>(
-    initialSpoilerState.globalHidden
-  );
-
-  useEffect(() => {
-    saveSpoilerCovers(spoilerCovers, spoilersGlobalHidden);
-  }, [spoilerCovers, spoilersGlobalHidden]);
+  const [initialTools] = useState(loadToolDefaults);
+  const toolDefaultsRef = useRef(initialTools);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -228,6 +240,20 @@ export default function App() {
   const lastEraseGestureIdRef = useRef<string | null>(null);
 
   const activeTab = tabs.find((t) => t.tabId === activeTabId) ?? null;
+  const {zen,toggle:toggleZen} = useZenMode(!!activeTab);
+  const View = activeTab?.board ? Whiteboard : PdfViewport;
+  // PDF.js searches and resolves chapter destinations against the immutable source.
+  const pageNumbers = useMemo(() => activeTab && activeTab.pageSizes.length !== activeTab.pdfDoc.numPages
+    ? pagePositions(activeTab.pageSizes) : null, [activeTab?.pageSizes, activeTab?.pdfDoc]);
+  const outline = useMemo(() => {
+    if (!pageNumbers) return activeTab?.outline ?? [];
+    const mapChapters = (nodes: PdfTabState['outline']): PdfTabState['outline'] =>
+      nodes.map(n => ({...n, pageNumber: n.pageNumber ? pageNumbers.get(n.pageNumber) ?? null : null, children: mapChapters(n.children)}));
+    return mapChapters(activeTab?.outline ?? []);
+  }, [activeTab?.outline, pageNumbers]);
+  const displayedMatch = useMemo(() => findMatch && pageNumbers ? {
+    ...findMatch, page: pageNumbers.get(findMatch.page) ?? findMatch.page,
+  } : findMatch, [findMatch, pageNumbers]);
   const activeDocSettings = activeTab?.settings ?? DEFAULT_DOC_SETTINGS;
 
   const getOrCreateRuntime = (tabId: string): TabRuntime => {
@@ -324,10 +350,18 @@ export default function App() {
     (updater: (prev: DocumentSettings) => DocumentSettings) => {
       const tabId = activeTabIdRef.current;
       if (!tabId) return;
-      const updated = commitTabState(tabId, (prev) => ({
-        ...prev,
-        settings: updater(prev.settings),
-      }));
+      const tab = tabsRef.current.get(tabId);
+      if (!tab) return;
+      const settings = updater(tab.settings);
+      if (tab.settings === settings) return;
+      const defaults = rememberToolDefaults(settings, tab.settings);
+      if (defaults) {
+        toolDefaultsRef.current = defaults;
+        for (const [id, other] of tabsRef.current) {
+          if (id !== tabId) tabsRef.current.set(id, {...other, settings:{...other.settings,...defaults}});
+        }
+      }
+      const updated = commitTabState(tabId, prev => ({ ...prev, settings }));
       if (updated) {
         persistTabSettingsNow(tabId);
       }
@@ -350,7 +384,7 @@ export default function App() {
       const run = async () => {
         const hydrationError = await rt.hydration;
         const tab = tabsRef.current.get(tabId);
-        if (!tab) return false;
+        if (!tab || tab.protectedPdf) return false;
         if (mode === 'auto') {
           if (!autosaveEnabledRef.current || tab.saveStatus !== 'dirty') return false;
           if (isDrawingRef.current) {
@@ -373,7 +407,8 @@ export default function App() {
           const evicted = doc.bytes.byteLength === 0;
           const source = evicted ? await tab.pdfDoc.getData() : doc.bytes;
           const bytes = await writeAnnotationsOffThread(
-            source, tab.annotations, new Set(tab.deletedKeys), evicted
+            source, tab.annotations, new Set(tab.deletedKeys), evicted,
+            { inserted: insertedPages(tab.pageSizes), board: tab.board, compact:rt.compact }
           );
           if (!tabsRef.current.has(tabId)) return false;
           if (mode === 'auto' && (!autosaveEnabledRef.current || isDrawingRef.current)) {
@@ -525,7 +560,7 @@ export default function App() {
   );
 
   const openDocumentInTab = useCallback(
-    async (handle: ActivePdfDocumentHandle) => {
+    async (handle: ActivePdfDocumentHandle, created = false, compact = false, detached = false) => {
       setGlobalError(null);
 
       // Focus existing tab if this exact file path is already open
@@ -549,10 +584,28 @@ export default function App() {
       // Yield one animation frame so the loading screen paints immediately before heavy worker transfers
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+      let protectedPdf = false;
+      let cancelled = false;
       let nextPdfDoc;
       let sizes;
       try {
         nextPdfDoc = await loadPdfDocument(handle.bytes, {
+          onPassword: (incorrect) => {
+            protectedPdf = true;
+            setLoadingState(null);
+            return new Promise<string | null>(resolve => {
+              const request: PasswordRequest = {
+                name: handle.fileName,
+                incorrect,
+                respond: (password) => {
+                  cancelled = password === null;
+                  setPasswordRequests(queue => queue.filter(item => item !== request));
+                  resolve(password);
+                },
+              };
+              setPasswordRequests(queue => [...queue, request]);
+            });
+          },
           onProgress: (loaded, total) => {
             if (total > 0) {
               setLoadingState({
@@ -574,9 +627,16 @@ export default function App() {
       } catch (err) {
         if (nextPdfDoc) void destroyPdfDocument(nextPdfDoc);
         setLoadingState(null);
+        if (cancelled) return;
         throw err;
       }
 
+      const info = await nextPdfDoc.getMetadata().then(m => m.info as {
+        EncryptFilterName?: string; Subject?: unknown;
+      }).catch(() => undefined);
+      // Some files permit reading without a password but require one to edit.
+      protectedPdf ||= Boolean(info?.EncryptFilterName);
+      const board = !protectedPdf && sizes.length === 1 ? readBoard(info?.Subject) : undefined;
       const viewWidth = window.innerWidth;
       const fit = sizes.length
         ? fitPageZoom(viewWidth, sizes[0].widthPt, viewWidth <= 640)
@@ -584,7 +644,7 @@ export default function App() {
       const defaultZoom = Math.min(1.25, fit);
 
       const docKey = getDocumentSettingsKey(handle.filePath, handle.fileName);
-      const savedSettings = loadDocumentSettings(docKey);
+      const savedSettings = created ? null : loadDocumentSettings(docKey);
       const initialDocSettings: DocumentSettings = savedSettings
         ? { ...savedSettings }
         : getDefaultDocumentSettings();
@@ -600,9 +660,9 @@ export default function App() {
         savedSettings?.scrollTop !== undefined ? Math.max(0, savedSettings.scrollTop * restoredZoom / savedZoom) : 0;
 
       const rawBytes = handle.bytes;
-      const evictIdleBuffer = canStreamHandleFromDisk(handle.filePath, sizeBytes);
+      const evictIdleBuffer = !protectedPdf && canStreamHandleFromDisk(handle.filePath, sizeBytes);
       const attachBrowserIdb =
-        isWebRuntime &&
+        !protectedPdf && !detached && isWebRuntime &&
         !handle.fsHandle &&
         !handle.storageId &&
         webStorageConsentRef.current === 'granted';
@@ -624,20 +684,24 @@ export default function App() {
       const tabId = crypto.randomUUID();
       const newTab: PdfTabState = {
         tabId,
+        protectedPdf,
+        covers: [],
         docHandle: resolvedHandle,
         pdfDoc: nextPdfDoc,
         pageSizes: sizes,
+        board,
+        camera: board ? {x:sizes[0].widthPt/2,y:sizes[0].heightPt/2} : undefined,
         annotations: [],
         deletedKeys: [],
         undoStack: [],
         redoStack: [],
-        zoom: restoredZoom,
+        zoom: board && created ? 1 : restoredZoom,
         preFitZoom: null,
         currentPage: restoredPage,
         scrollLeft: restoredScrollLeft,
         scrollTop: restoredScrollTop,
-        settings: initialDocSettings,
-        saveStatus: 'idle',
+        settings: {...initialDocSettings, ...toolDefaultsRef.current},
+        saveStatus: created ? 'dirty' : 'idle',
         editVersion: 0,
         errorMessage: null,
         conflictError: false,
@@ -647,13 +711,16 @@ export default function App() {
       };
 
       tabsRef.current.set(tabId, newTab);
-      getOrCreateRuntime(tabId);
+      const runtime = getOrCreateRuntime(tabId);
+      runtime.compact = compact;
+      runtime.detached = detached;
       activeTabIdRef.current = tabId;
       setToolMode('select');
       setTabs(Array.from(tabsRef.current.values()));
       setActiveTabId(tabId);
       setLoadingState(null);
       syncDirtyFlagToHost();
+      if (created) scheduleTabAutosave(tabId);
 
       // Let Page 1 paint first, but never serialize before hydration completes.
       // Early edits have already captured history, so merge the original data there too.
@@ -661,11 +728,20 @@ export default function App() {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 200));
         if (!tabsRef.current.has(tabId)) return null;
         try {
+          if (protectedPdf) return null;
           const original = await readAnnotationsOffThread(rawBytes, evictIdleBuffer);
+          const rt = tabRuntimeRef.current.get(tabId);
+          if (!rt) return null;
+          rt.original = {annotations:original,pageSizes:sizes,board,deletedKeys:[]};
           if (original.length) {
-            const merge = <T extends HistorySnapshot>(snapshot: T): T => ({
-              ...snapshot, annotations: [...original, ...snapshot.annotations],
-            });
+            const merge = <T extends HistorySnapshot>(snapshot: T): T => {
+              const positions = snapshot.pageSizes.length === nextPdfDoc.numPages
+                ? null : pagePositions(snapshot.pageSizes);
+              const items = positions ? original.map(a => ({
+                ...a, pageIndex: (positions.get(a.pageIndex + 1) ?? a.pageIndex + 1) - 1,
+              })) : original;
+              return { ...snapshot, annotations: [...items, ...snapshot.annotations] };
+            };
             commitTabState(tabId, (prev) => ({
               ...merge(prev),
               undoStack: prev.undoStack.map(merge),
@@ -714,7 +790,7 @@ export default function App() {
           });
       }, 120);
     },
-    [commitTabState, syncDirtyFlagToHost]
+    [commitTabState, syncDirtyFlagToHost, scheduleTabAutosave]
   );
 
   useEffect(() => {
@@ -739,25 +815,23 @@ export default function App() {
 
   const applyActiveTabMutation = useCallback(
     (
-      mutator: (curr: HistorySnapshot) => HistorySnapshot | null,
+      mutator: (curr: HistorySnapshot) => (Omit<HistorySnapshot, 'pageSizes'> & {
+        pageSizes?: HistorySnapshot['pageSizes'];
+      }) | null,
       recordUndo = true
     ) => {
       const tabId = activeTabIdRef.current;
       if (!tabId) return;
       const tab = tabsRef.current.get(tabId);
-      if (!tab) return;
+      if (!tab || tab.protectedPdf) return;
 
-      const curr: HistorySnapshot = {
-        annotations: tab.annotations,
-        deletedKeys: tab.deletedKeys,
-      };
+      const curr = snapshot(tab);
       const next = mutator(curr);
       if (!next) return;
 
       commitTabState(tabId, (prev) => ({
         ...prev,
-        annotations: next.annotations,
-        deletedKeys: next.deletedKeys,
+        ...next,
         undoStack: recordUndo
           ? [...prev.undoStack, curr].slice(-MAX_UNDO_HISTORY)
           : prev.undoStack,
@@ -773,26 +847,36 @@ export default function App() {
   const handleAddHighlights = useCallback(
     (items: HighlightAnnotation[]) => {
       if (items.length === 0) return;
+      updateActiveTabSettings((prev) =>
+        prev.highlightColor === items[0].color ? prev : { ...prev, highlightColor: items[0].color }
+      );
       applyActiveTabMutation((curr) => ({
         annotations: [...curr.annotations, ...items],
         deletedKeys: curr.deletedKeys,
       }));
     },
-    [applyActiveTabMutation]
+    [applyActiveTabMutation, updateActiveTabSettings]
   );
 
-  const handleRecolorHighlight = useCallback(
-    (highlightId: string, color: string) => {
+  const updateHighlight = useCallback(
+    (
+      highlightId: string,
+      patch: Pick<HighlightAnnotation, 'color'> | Pick<HighlightAnnotation, 'comment'>
+    ) => {
       applyActiveTabMutation((curr) => {
         let changed = false;
         const addedDeleted: string[] = [];
         const nextAnnotations = curr.annotations.map((a) => {
-          if (a.type === 'highlight' && a.id === highlightId && a.color !== color) {
+          if (
+            a.type === 'highlight' &&
+            a.id === highlightId &&
+            ('color' in patch ? patch.color !== a.color : patch.comment !== a.comment)
+          ) {
             changed = true;
             if (!a.createdByApp && a.sourceKey) {
               addedDeleted.push(a.sourceKey);
             }
-            return { ...a, color, createdByApp: true };
+            return { ...a, ...patch, createdByApp: true };
           }
           return a;
         });
@@ -807,6 +891,18 @@ export default function App() {
       });
     },
     [applyActiveTabMutation]
+  );
+
+  const handleRecolorHighlight = useCallback(
+    (id: string, color: string) => {
+      updateHighlight(id, { color });
+      updateActiveTabSettings((prev) => ({ ...prev, highlightColor: color }));
+    },
+    [updateHighlight, updateActiveTabSettings]
+  );
+  const handleComment = useCallback(
+    (id: string, comment: string) => updateHighlight(id, { comment: comment || undefined }),
+    [updateHighlight]
   );
 
   const handleDeleteHighlight = useCallback(
@@ -961,6 +1057,16 @@ export default function App() {
 
   const handleUpdateNote = useCallback(
     (id: string, patch: Partial<NoteAnnotation>) => {
+      if (patch.color || patch.fontFamily || patch.fontSize) {
+        updateActiveTabSettings((prev) => ({
+          ...prev,
+          noteColor: patch.color ?? prev.noteColor,
+          noteFont: {
+            fontFamily: patch.fontFamily ?? prev.noteFont.fontFamily,
+            fontSize: patch.fontSize ?? prev.noteFont.fontSize,
+          },
+        }));
+      }
       applyActiveTabMutation((curr) => {
         let changed = false;
         const addedDeleted: string[] = [];
@@ -984,7 +1090,7 @@ export default function App() {
         };
       });
     },
-    [applyActiveTabMutation]
+    [applyActiveTabMutation, updateActiveTabSettings]
   );
 
   const handleDeleteNote = useCallback(
@@ -1079,9 +1185,14 @@ export default function App() {
           prepared.naturalHeight,
           pageSize.widthPt,
           pageSize.heightPt,
-          dropCenterPdf,
-          SIDE_MARGIN_PT
+          tab.board ? undefined : dropCenterPdf,
+          tab.board ? 0 : SIDE_MARGIN_PT
         );
+        const center = dropCenterPdf ?? tab.camera;
+        if (tab.board && center) {
+          placement.x = center.x - placement.width / 2;
+          placement.y = center.y + placement.height / 2;
+        }
         const id = crypto.randomUUID();
         handleAddImage({
           id,
@@ -1192,14 +1303,11 @@ export default function App() {
     if (!tab || tab.undoStack.length === 0) return;
 
     const previous = tab.undoStack[tab.undoStack.length - 1];
-    const currentSnapshot: HistorySnapshot = {
-      annotations: tab.annotations,
-      deletedKeys: tab.deletedKeys,
-    };
+    const currentSnapshot = snapshot(tab);
     commitTabState(tabId, (prev) => ({
       ...prev,
-      annotations: previous.annotations,
-      deletedKeys: previous.deletedKeys,
+      ...previous,
+      currentPage: Math.min(prev.currentPage, previous.pageSizes.length),
       undoStack: prev.undoStack.slice(0, -1),
       redoStack: [...prev.redoStack, currentSnapshot].slice(-MAX_UNDO_HISTORY),
       saveStatus: 'dirty',
@@ -1215,14 +1323,11 @@ export default function App() {
     if (!tab || tab.redoStack.length === 0) return;
 
     const next = tab.redoStack[tab.redoStack.length - 1];
-    const currentSnapshot: HistorySnapshot = {
-      annotations: tab.annotations,
-      deletedKeys: tab.deletedKeys,
-    };
+    const currentSnapshot = snapshot(tab);
     commitTabState(tabId, (prev) => ({
       ...prev,
-      annotations: next.annotations,
-      deletedKeys: next.deletedKeys,
+      ...next,
+      currentPage: Math.min(prev.currentPage, next.pageSizes.length),
       undoStack: [...prev.undoStack, currentSnapshot].slice(-MAX_UNDO_HISTORY),
       redoStack: prev.redoStack.slice(0, -1),
       saveStatus: 'dirty',
@@ -1255,7 +1360,8 @@ export default function App() {
 
       // Upgrade any open browser tabs without a local FileSystemFileHandle to manual or opt-in automatic saves in IndexedDB
       for (const [id, tab] of tabsRef.current.entries()) {
-        if (!tab.docHandle.fsHandle && tab.docHandle.storageBackend !== 'browser-idb') {
+        if (!tab.protectedPdf && !tabRuntimeRef.current.get(id)?.detached &&
+            !tab.docHandle.fsHandle && tab.docHandle.storageBackend !== 'browser-idb') {
           const storageId = tab.docHandle.storageId ?? `web-${crypto.randomUUID()}`;
           commitTabState(id, (prev) => ({
             ...prev,
@@ -1691,6 +1797,12 @@ export default function App() {
     const tab = tabsRef.current.get(tabId);
     if (!tab || tab.pageSizes.length === 0) return;
 
+    if (tab.board) {
+      const b = boardBounds(tab.annotations, tab.board);
+      commitTabState(tabId, prev => ({...prev, camera:{x:b.x+b.width/2, y:b.y+b.height/2},
+        zoom: clampZoom(Math.min((window.innerWidth-32)/b.width, (window.innerHeight-150)/b.height))}));
+      return;
+    }
     if (toggle && tab.preFitZoom !== null) {
       const restoreZoom = tab.preFitZoom;
       commitTabState(tabId, (prev) => ({
@@ -1795,62 +1907,67 @@ export default function App() {
     [updateActiveTabSettings]
   );
 
-  const handleNewSpoilerCover = useCallback((curtain = false) => {
-    const viewW = viewportWidthRef.current || (typeof window !== 'undefined' ? window.innerWidth : 960);
-    const viewH = typeof window !== 'undefined' ? Math.max(360, window.innerHeight - 100) : 640;
-    setSpoilersGlobalHidden(false);
-    setSpoilerCovers((prev) => [
-      ...prev,
-      createDefaultCover(viewW, viewH, { curtain, offsetIndex: prev.length }),
-    ]);
-  }, []);
-
-  const handleUpdateSpoilerCover = useCallback(
-    (id: string, updater: (prev: SpoilerCoverItem) => SpoilerCoverItem) => {
-      setSpoilerCovers((prev) => prev.map((c) => (c.id === id ? updater(c) : c)));
+  // Covers belong to a tab's study session. They never dirty or serialize the PDF.
+  const changeCovers = useCallback(
+    (change: (items: SpoilerCoverItem[]) => SpoilerCoverItem[]) => {
+      const id = activeTabIdRef.current;
+      if (id) commitTabState(id, (tab) => ({ ...tab, covers: change(tab.covers) }));
     },
-    []
+    [commitTabState]
   );
 
-  const handleDuplicateSpoilerCover = useCallback((source: SpoilerCoverItem) => {
-    const viewW = viewportWidthRef.current || (typeof window !== 'undefined' ? window.innerWidth : 960);
-    const viewH = typeof window !== 'undefined' ? Math.max(360, window.innerHeight - 100) : 640;
-    const copy: SpoilerCoverItem = {
-      ...source,
-      id: crypto.randomUUID(),
-      x: source.curtain ? 0 : Math.min(Math.max(0, viewW - source.width), source.x + 24),
-      y: Math.min(Math.max(0, viewH - source.height), source.y + 24),
-      hidden: false,
-    };
-    setSpoilersGlobalHidden(false);
-    setSpoilerCovers((prev) => [...prev, copy]);
-  }, []);
+  const handleNewSpoilerCover = useCallback(
+    (curtain = false) => {
+      changeCovers((items) => [
+        ...items,
+        createDefaultCover(
+          viewportWidthRef.current || window.innerWidth,
+          Math.max(360, window.innerHeight - 100),
+          { curtain, offsetIndex: items.length }
+        ),
+      ]);
+    },
+    [changeCovers]
+  );
 
-  const handleRemoveSpoilerCover = useCallback((id: string) => {
-    setSpoilerCovers((prev) => prev.filter((c) => c.id !== id));
-  }, []);
+  const handleUpdateSpoilerCover = useCallback(
+    (id: string, updater: (prev: SpoilerCoverItem) => SpoilerCoverItem) =>
+      changeCovers((items) => items.map((c) => (c.id === id ? updater(c) : c))),
+    [changeCovers]
+  );
 
-  const handleToggleSpoilersVisible = useCallback(() => {
-    setSpoilerCovers((prevCovers) => {
-      if (prevCovers.length === 0) return prevCovers;
-      const anyIndividuallyVisible = prevCovers.some((c) => !c.hidden);
-      if (!anyIndividuallyVisible) {
-        setSpoilersGlobalHidden(false);
-        return prevCovers.map((c) => ({ ...c, hidden: false }));
-      }
-      setSpoilersGlobalHidden((prevHidden) => !prevHidden);
-      return prevCovers;
-    });
-  }, []);
+  const handleDuplicateSpoilerCover = useCallback(
+    (source: SpoilerCoverItem) => {
+      changeCovers((items) => [
+        ...items,
+        {
+          ...source,
+          id: crypto.randomUUID(),
+          x: source.curtain
+            ? 0
+            : Math.min(Math.max(0, viewportWidthRef.current - source.width), source.x + 24),
+          y: Math.min(Math.max(0, window.innerHeight - 100 - source.height), source.y + 24),
+          hidden: false,
+        },
+      ]);
+    },
+    [changeCovers]
+  );
+
+  const handleRemoveSpoilerCover = useCallback(
+    (id: string) => {
+      changeCovers((items) => items.filter((c) => c.id !== id));
+    },
+    [changeCovers]
+  );
+
+  const handleToggleSpoilersVisible = useCallback(() => changeCovers(toggleCovers), [changeCovers]);
 
   const handleDisableSpoilersClickThrough = useCallback(() => {
-    setSpoilerCovers((prev) => prev.map((c) => (c.clickThrough ? { ...c, clickThrough: false } : c)));
-  }, []);
+    changeCovers((items) => items.map((c) => (c.clickThrough ? { ...c, clickThrough: false } : c)));
+  }, [changeCovers]);
 
-  const handleRemoveAllSpoilers = useCallback(() => {
-    setSpoilerCovers([]);
-    setSpoilersGlobalHidden(false);
-  }, []);
+  const handleRemoveAllSpoilers = useCallback(() => changeCovers(() => []), [changeCovers]);
 
   const handleTextStyleChange = useCallback(
     (patch: Partial<TextStyleConfig>) => {
@@ -1861,7 +1978,11 @@ export default function App() {
 
   const handleShapeStyleChange = useCallback(
     (patch: Partial<ShapeStyleConfig>) => {
-      updateActiveTabSettings((prev) => ({ ...prev, shapeStyle: { ...prev.shapeStyle, ...patch } }));
+      updateActiveTabSettings((prev) => {
+        const shapeStyle = { ...prev.shapeStyle, ...patch };
+        if (isLine(shapeStyle.kind) && !shapeStyle.strokeWidth) shapeStyle.strokeWidth = 2.5;
+        return { ...prev, shapeStyle };
+      });
     },
     [updateActiveTabSettings]
   );
@@ -1909,7 +2030,7 @@ export default function App() {
           return prev;
         }
         const nextSizes = prev.pageSizes.slice();
-        nextSizes[idx] = { pageNumber, widthPt, heightPt };
+        nextSizes[idx] = { ...existing, widthPt, heightPt };
         return { ...prev, pageSizes: nextSizes };
       });
     },
@@ -1918,7 +2039,7 @@ export default function App() {
 
   const openFind = useCallback(() => {
     const tabId = activeTabIdRef.current;
-    if (tabId) setFindRequest(prev => ({ tabId, seq: (prev?.seq ?? 0) + 1 }));
+    if (tabId && !tabsRef.current.get(tabId)?.board) setFindRequest(prev => ({ tabId, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
   const closeFind = useCallback(() => {
@@ -1935,7 +2056,8 @@ export default function App() {
   // Global keyboard shortcuts (including Ctrl+W close tab, Ctrl+Tab cycle tabs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (exitPromptRef.current) return;
+      if (exitPromptRef.current || document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape') setToolMode(mode => mode === 'markdown' ? 'select' : mode);
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const inFind = e.target instanceof HTMLElement && e.target.closest('.pdf-find');
@@ -1955,6 +2077,7 @@ export default function App() {
       if (isEditableTarget(e.target) && !saveFromText) return;
 
       if (!mod && !e.altKey) {
+        if (activeTabIdRef.current && tabsRef.current.get(activeTabIdRef.current)?.protectedPdf) return;
         if (key === 'v') {
           setToolMode('select');
           return;
@@ -2099,13 +2222,119 @@ export default function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [insertImageBlob]);
 
+  const createDocument = async (paper: Paper, widthPt: number, heightPt: number, board = false) => {
+    setDialog(null);
+    try {
+      const { createNotebook } = await import('./core/pdfPaper');
+      const bytes = await createNotebook(paper, widthPt, heightPt, board);
+      const base = board ? 'Whiteboard' : 'Untitled';
+      let name = base + '.pdf';
+      for (let n = 2; tabs.some((t) => t.docHandle.fileName === name); n++)
+        name = base + ' ' + n + '.pdf';
+      await openDocumentInTab({ bytes, fileName: name, filePath: null, canSaveInPlace: false }, true);
+    } catch (error) {
+      setGlobalError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const newBoard = () => void createDocument({ ...defaultPaper, pattern: 'dots' }, 960, 600, true);
+  const applyPaper = async (sheet: InsertedPage) => {
+    if (dialog === 'new') return createDocument(sheet.paper, sheet.widthPt, sheet.heightPt);
+    if (!activeTab) return;
+    setDialog(null);
+    if (activeTab.board) {
+      applyActiveTabMutation((curr) => ({ ...curr, board: sheet.paper }));
+      return;
+    }
+    // Match the actual target dimensions, including mixed sizes on unmounted pages.
+    const target = activeTab.pageSizes[sheet.matchIndex ?? -1];
+    if (target && !target.paper) {
+      try {
+        const page = await activeTab.pdfDoc.getPage(target.sourceNumber ?? target.pageNumber);
+        const view = page.getViewport({ scale: 1 });
+        sheet = { ...sheet, widthPt: view.width, heightPt: view.height };
+      } catch {
+        setGlobalError('Could not read the target page size.');
+        return;
+      }
+    }
+    if (activeTabIdRef.current !== activeTab.tabId) return;
+    const { index } = sheet;
+    applyActiveTabMutation((curr) => ({
+      ...curr,
+      pageSizes: insertSheet(curr.pageSizes, sheet),
+      annotations: curr.annotations.map((a) =>
+        a.pageIndex < index ? a : { ...a, pageIndex: a.pageIndex + 1 }
+      ),
+    }));
+    handleJumpToPage(index + 1);
+  };
+
+  const chooseTool = async (tool: Tool) => {
+    if (tool !== 'insert') {
+      setPanel(tool);
+      return;
+    }
+    setPanel(null);
+    if (!activeTab) await handleOpen();
+    const id = activeTabIdRef.current;
+    if (id && !tabsRef.current.get(id)?.protectedPdf) setDialog('insert');
+  };
+
+  const readyTab = async () => {
+    if (!activeTab) throw Error('Choose an open document.');
+    const rt = tabRuntimeRef.current.get(activeTab.tabId);
+    const error = await rt?.hydration;
+    if (error) throw error;
+    const tab = tabsRef.current.get(activeTab.tabId);
+    if (!rt?.original || !tab || activeTabIdRef.current !== tab.tabId)
+      throw Error('The active document changed.');
+    return { tab, original: rt.original, compact: rt.compact };
+  };
+  const resetDocument = async (kind: 'clear' | 'reset') => {
+    const { tab, original } = await readyTab();
+    applyActiveTabMutation((curr) =>
+      kind === 'reset'
+        ? original
+        : {
+            ...curr,
+            annotations: [],
+            deletedKeys: Array.from(
+              new Set([
+                ...curr.deletedKeys,
+                ...curr.annotations.flatMap((a) =>
+                  !a.createdByApp && a.sourceKey ? [a.sourceKey] : []
+                ),
+              ])
+            ),
+          }
+    );
+    if (kind === 'reset' && !tab.board)
+      handleJumpToPage(Math.min(original.pageSizes.length, tab.currentPage));
+    setToolMode('select');
+    setFindRequest(null);
+  };
+  const getCurrentBytes = async (expandMargins: boolean) => {
+    const { tab, compact } = await readyTab();
+    const evicted = !tab.docHandle.bytes.length;
+    const source = evicted ? await tab.pdfDoc.getData() : tab.docHandle.bytes;
+    if (tab.editVersion === 0 && !expandMargins && !tab.board) return source;
+    return writeAnnotationsOffThread(source, tab.annotations, new Set(tab.deletedKeys), evicted, {
+      inserted: insertedPages(tab.pageSizes),
+      board: tab.board,
+      expandMargins,
+      compact,
+    });
+  };
+
   const bannerError = activeTab?.errorMessage ?? globalError;
   const isGlobalDragActive = hostDragHover || windowDragHover;
-  const anySpoilerVisible =
-    !spoilersGlobalHidden && spoilerCovers.some((cover) => !cover.hidden);
+  const spoilerCovers = activeTab?.covers ?? [];
+  const anySpoilerVisible = spoilerCovers.some(c=>!c.hidden);
 
   return (
-    <div className={`app-shell ${toolbarPosition === 'bottom' ? 'dock-bottom' : ''}`}>
+    <div
+      className={`app-shell ${zen ? 'zen' : ''} ${toolbarPosition === 'bottom' ? 'dock-bottom' : ''}`}
+    >
       <WindowResizeHandles />
       <input
         ref={imageInputRef}
@@ -2120,82 +2349,174 @@ export default function App() {
           }
         }}
       />
-      <TabBar
-        tabs={tabs}
-        activeTabId={activeTabId}
-        onSelectTab={handleSelectTab}
-        onCloseTab={(id) => void handleCloseTab(id)}
-        onNewTab={() => void handleOpen()}
-      />
-
-      <div className="toolbar-host">
-        <Toolbar
-          hasDocument={Boolean(activeTab)}
-          canSaveInPlace={Boolean(activeTab?.docHandle.canSaveInPlace)}
-          saveBackend={activeTab?.docHandle.storageBackend}
-          isWebRuntime={isWebRuntime}
-          webStorageConsent={webStorageConsent}
-          webStoragePersisted={webStoragePersisted}
-          savedWebPdfCount={savedWebPdfs.length}
-          autosaveEnabled={autosaveEnabled}
-          saveStatus={activeTab?.saveStatus ?? 'idle'}
-          currentPage={activeTab?.currentPage ?? 1}
-          pageCount={activeTab?.pageSizes.length ?? 0}
-          zoom={activeTab?.zoom ?? 1.2}
-          isFitWidth={Boolean(activeTab && activeTab.preFitZoom !== null)}
-          toolbarPosition={toolbarPosition}
-          theme={theme}
-          sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
-          sidebarOpen={activeDocSettings.sidebarOpen}
-          toolMode={toolMode}
-          highlightColor={activeDocSettings.highlightColor}
-          inkColor={activeDocSettings.inkColor}
-          inkWidth={activeDocSettings.inkWidth}
-          eraserMode={activeDocSettings.eraserMode}
-          eraserSize={activeDocSettings.eraserSize}
-          textStyle={activeDocSettings.textStyle}
-          shapeStyle={activeDocSettings.shapeStyle}
-          noteColor={activeDocSettings.noteColor}
-          noteFont={activeDocSettings.noteFont}
-          canUndo={(activeTab?.undoStack.length ?? 0) > 0}
-          canRedo={(activeTab?.redoStack.length ?? 0) > 0}
-          spoilerCount={spoilerCovers.length}
-          spoilersVisible={anySpoilerVisible}
-          onStartTour={handleStartTour}
-          onSaveInPlace={() => {
-            if (activeTab) void saveTab(activeTab.tabId, 'save');
+      {dialog === 'tab' && (
+        <NewTabDialog
+          onClose={() => setDialog(null)}
+          onOpen={() => {
+            setDialog(null);
+            void handleOpen();
           }}
-          onSaveAs={() => void handleSaveAs()}
-          onToggleAutosave={() => setAutosaveEnabled((prev) => !prev)}
-          onToolbarPositionChange={handleToolbarPositionChange}
-          onThemeChange={setTheme}
-          onToggleSideMargins={handleToggleSideMargins}
-          onToggleSidebar={handleToggleSidebar}
-          onFind={openFind}
-          onJumpToPage={handleJumpToPage}
-          onZoomChange={handleZoomChange}
-          onFitWidth={handleFitWidth}
-          onToolModeChange={setToolMode}
-          onHighlightColorChange={handleHighlightColorChange}
-          onInkColorChange={handleInkColorChange}
-          onInkWidthChange={handleInkWidthChange}
-          onEraserModeChange={handleEraserModeChange}
-          onEraserSizeChange={handleEraserSizeChange}
-          onTextStyleChange={handleTextStyleChange}
-          onShapeStyleChange={handleShapeStyleChange}
-          onNoteColorChange={handleNoteColorChange}
-          onNoteFontChange={handleNoteFontChange}
-          onInsertImage={triggerInsertImagePicker}
-          onNewSpoilerCover={handleNewSpoilerCover}
-          onToggleSpoilersVisible={handleToggleSpoilersVisible}
-          onDisableSpoilersClickThrough={handleDisableSpoilersClickThrough}
-          onRemoveAllSpoilers={handleRemoveAllSpoilers}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onRequestWebStorageToggle={handleRequestWebStorageToggle}
-          onClearWebStorage={() => void handleClearWebStorage()}
+          onPaper={() => setDialog('new')}
+          onBoard={newBoard}
         />
-      </div>
+      )}
+      {dialog && dialog !== 'tab' && (
+        <PaperDialog
+          current={activeTab?.currentPage ?? 1}
+          pages={dialog === 'insert' ? activeTab?.pageSizes : undefined}
+          board={dialog === 'board' ? activeTab?.board : undefined}
+          onApply={applyPaper}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {markdown && (
+        <MarkdownDialog
+          annot={markdown}
+          onClose={() => setMarkdown(null)}
+          onApply={(patch) => {
+            handleAddText({ ...markdown, ...patch });
+            setMarkdown(null);
+          }}
+        />
+      )}
+
+      {passwordRequests[0] && (
+        <PasswordDialog mode="open" request={passwordRequests[0]} />
+      )}
+      {panel === 'unlock' ? (
+        <PasswordDialog mode="remove"
+          current={activeTab?.protectedPdf ? { name: activeTab.docHandle.fileName, bytes: activeTab.docHandle.bytes } : undefined}
+          onClose={() => setPanel(null)}
+          onResult={file => openDocumentInTab(
+            { fileName: file.name, bytes: file.bytes, filePath: null, canSaveInPlace: false },
+            true, false, true
+          )}
+        />
+      ) : panel && (
+        <PdfTools
+          key={panel}
+          panel={panel}
+          onChoose={chooseTool}
+          onClose={() => setPanel(null)}
+          current={
+            activeTab
+              ? {
+                  name: activeTab.docHandle.fileName,
+                  count: activeTab.pageSizes.length,
+                  page: activeTab.currentPage,
+                  board: !!activeTab.board,
+                  autosave: autosaveEnabled && activeTab.docHandle.canSaveInPlace,
+                  margins:
+                    !activeTab.board &&
+                    (activeDocSettings.sideMarginsExpanded ||
+                      activeTab.annotations.some((a) =>
+                        isMarginAnnotation(a, activeTab.pageSizes[a.pageIndex]?.widthPt ?? 0)
+                      )),
+                }
+              : undefined
+          }
+          onConfirm={resetDocument}
+          getBytes={getCurrentBytes}
+          onResult={(file, compact) =>
+            openDocumentInTab(
+              { fileName: file.name, bytes: file.bytes, filePath: null, canSaveInPlace: false },
+              true,
+              compact
+            )
+          }
+        />
+      )}
+
+      <Toolbar
+        tabs={{
+          tabs,
+          activeTabId,
+          onSelectTab: handleSelectTab,
+          onCloseTab: (id) => void handleCloseTab(id),
+          onNewTab: () => setDialog('tab'),
+        }}
+        zen={zen}
+        onZen={toggleZen}
+        protectedPdf={!!activeTab?.protectedPdf}
+        onUnlock={() => setPanel('unlock')}
+        onTools={() => setPanel('tools')}
+        onExport={() => setPanel('export')}
+        onReset={setPanel}
+        hasDocument={Boolean(activeTab)}
+        canSaveInPlace={Boolean(activeTab?.docHandle.canSaveInPlace)}
+        saveBackend={activeTab?.docHandle.storageBackend}
+        isWebRuntime={isWebRuntime}
+        webStorageConsent={webStorageConsent}
+        webStoragePersisted={webStoragePersisted}
+        savedWebPdfCount={savedWebPdfs.length}
+        autosaveEnabled={autosaveEnabled}
+        saveStatus={activeTab?.saveStatus ?? 'idle'}
+        currentPage={activeTab?.currentPage ?? 1}
+        pageCount={activeTab?.pageSizes.length ?? 0}
+        zoom={activeTab?.zoom ?? 1.2}
+        isFitWidth={Boolean(activeTab && activeTab.preFitZoom !== null)}
+        toolbarPosition={toolbarPosition}
+        theme={theme}
+        board={!!activeTab?.board}
+        onPaper={() => setDialog(activeTab?.board ? 'board' : 'insert')}
+        whiteMargins={!!activeDocSettings.whiteMargins}
+        onToggleWhiteMargins={() =>
+          updateActiveTabSettings((s) => ({
+            ...s,
+            whiteMargins: !s.whiteMargins,
+            sideMarginsExpanded: !s.whiteMargins || s.sideMarginsExpanded,
+          }))
+        }
+        sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
+        sidebarOpen={activeDocSettings.sidebarOpen}
+        toolMode={toolMode}
+        highlightColor={activeDocSettings.highlightColor}
+        inkColor={activeDocSettings.inkColor}
+        inkWidth={activeDocSettings.inkWidth}
+        eraserMode={activeDocSettings.eraserMode}
+        eraserSize={activeDocSettings.eraserSize}
+        textStyle={activeDocSettings.textStyle}
+        shapeStyle={activeDocSettings.shapeStyle}
+        noteColor={activeDocSettings.noteColor}
+        noteFont={activeDocSettings.noteFont}
+        canUndo={(activeTab?.undoStack.length ?? 0) > 0}
+        canRedo={(activeTab?.redoStack.length ?? 0) > 0}
+        spoilerCount={spoilerCovers.length}
+        spoilersVisible={anySpoilerVisible}
+        onStartTour={handleStartTour}
+        onSaveInPlace={() => {
+          if (activeTab) void saveTab(activeTab.tabId, 'save');
+        }}
+        onSaveAs={() => void handleSaveAs()}
+        onToggleAutosave={() => setAutosaveEnabled((prev) => !prev)}
+        onToolbarPositionChange={handleToolbarPositionChange}
+        onThemeChange={setTheme}
+        onToggleSideMargins={handleToggleSideMargins}
+        onToggleSidebar={handleToggleSidebar}
+        onFind={openFind}
+        onJumpToPage={handleJumpToPage}
+        onZoomChange={handleZoomChange}
+        onFitWidth={handleFitWidth}
+        onToolModeChange={setToolMode}
+        onHighlightColorChange={handleHighlightColorChange}
+        onInkColorChange={handleInkColorChange}
+        onInkWidthChange={handleInkWidthChange}
+        onEraserModeChange={handleEraserModeChange}
+        onEraserSizeChange={handleEraserSizeChange}
+        onTextStyleChange={handleTextStyleChange}
+        onShapeStyleChange={handleShapeStyleChange}
+        onNoteColorChange={handleNoteColorChange}
+        onNoteFontChange={handleNoteFontChange}
+        onInsertImage={triggerInsertImagePicker}
+        onNewSpoilerCover={handleNewSpoilerCover}
+        onToggleSpoilersVisible={handleToggleSpoilersVisible}
+        onDisableSpoilersClickThrough={handleDisableSpoilersClickThrough}
+        onRemoveAllSpoilers={handleRemoveAllSpoilers}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onRequestWebStorageToggle={handleRequestWebStorageToggle}
+        onClearWebStorage={() => void handleClearWebStorage()}
+      />
 
       {bannerError && (
         <div className="error-banner" role="alert">
@@ -2240,24 +2561,43 @@ export default function App() {
         />
       )}
 
+      {toolMode === 'markdown' && activeTab && !activeTab.protectedPdf && !markdown && (
+        <div className="placement-hint" role="status">
+          Tap where you want to add Markdown
+          <button type="button" onClick={() => setToolMode('select')}>
+            Cancel
+          </button>
+        </div>
+      )}
       <div className="workspace-body">
-        {activeTab && (
+        {activeTab && !activeTab.board && (
           <PdfSidebar
             tabKey={activeTab.tabId}
-            isOpen={activeDocSettings.sidebarOpen}
+            isOpen={!zen && activeDocSettings.sidebarOpen}
             activeTab={activeDocSettings.sidebarTab}
             onSelectTab={handleSelectSidebarTab}
             onClose={handleCloseSidebar}
-            outline={activeTab.outline}
+            outline={outline}
             outlineLoaded={activeTab.outlineLoaded}
-            metadata={activeTab.metadata}
+            metadata={
+              activeTab.metadata && { ...activeTab.metadata, pageCount: activeTab.pageSizes.length }
+            }
             currentPage={activeTab.currentPage}
             onJumpToPage={handleJumpToPage}
           />
         )}
 
         {activeTab ? (
-          <PdfViewport
+          <View
+            key={`document-${activeTab.tabId}`}
+            protectedPdf={activeTab.protectedPdf}
+            board={activeTab.board}
+            camera={activeTab.camera}
+            onCamera={(camera) => commitTabState(activeTab.tabId, (prev) => ({ ...prev, camera }))}
+            onPaper={() => setDialog('board')}
+            onFitBoard={() => handleFitWidth(false)}
+            whiteMargins={!!activeDocSettings.whiteMargins}
+            onComment={handleComment}
             tabKey={activeTab.tabId}
             pdfDoc={activeTab.pdfDoc}
             pageSizes={activeTab.pageSizes}
@@ -2268,7 +2608,7 @@ export default function App() {
               scrollLeft: activeTab.scrollLeft,
               scrollTop: activeTab.scrollTop,
             }}
-            toolMode={toolMode}
+            toolMode={activeTab.protectedPdf ? 'select' : toolMode}
             highlightColor={activeDocSettings.highlightColor}
             inkColor={activeDocSettings.inkColor}
             inkWidth={activeDocSettings.inkWidth}
@@ -2279,7 +2619,7 @@ export default function App() {
             noteColor={activeDocSettings.noteColor}
             noteFont={activeDocSettings.noteFont}
             annotations={activeTab.annotations}
-            findMatch={findRequest?.tabId === activeTab.tabId ? findMatch : null}
+            findMatch={findRequest?.tabId === activeTab.tabId ? displayedMatch : null}
             jumpRequest={jumpRequest}
             imageSelectionRequest={imageSelectionRequest}
             dropTargetResolverRef={dropTargetResolverRef}
@@ -2293,8 +2633,9 @@ export default function App() {
             onAddHighlights={handleAddHighlights}
             onRecolorHighlight={handleRecolorHighlight}
             onDeleteHighlight={handleDeleteHighlight}
-            onAddText={handleAddText}
+            onAddText={toolMode === 'markdown' ? setMarkdown : handleAddText}
             onUpdateText={handleUpdateText}
+            onTextDefaults={handleTextStyleChange}
             onDeleteText={handleDeleteText}
             onAddNote={handleAddNote}
             onUpdateNote={handleUpdateNote}
@@ -2310,57 +2651,50 @@ export default function App() {
             onDrawingStateChange={handleDrawingStateChange}
           />
         ) : (
-          <div className="empty-state">
-            <div className="empty-card">
-              <div className="welcome-art" aria-hidden="true">
-                <img src={appIcon} width="72" height="72" alt="" />
-              </div>
-              <h1 className="empty-title">ComfyPDF</h1>
-              <p className="empty-subtitle">
-                Open a PDF or drop one here to read, highlight, and take notes.
-              </p>
-              <div className="empty-actions">
-                <button
-                  type="button"
-                  className="icon-btn primary"
-                  onClick={() => void handleOpen()}
-                >
-                  <FolderOpen size={16} />
-                  Open PDF…
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => void handleOpenSample()}
-                >
-                  <FileText size={16} />
-                  Open Sample PDF
-                </button>
+          <div className="empty-state home">
+            <div className="home-content">
+              <header className="home-heading">
+                <h1 className="empty-title">Your workspace</h1>
                 {offerTour && (
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={handleStartTour}
-                    title="Take a guided tour with the sample PDF"
-                  >
+                  <button className="icon-btn" onClick={handleStartTour}>
                     <Compass size={16} />
                     Start tour
                   </button>
                 )}
+              </header>
+              <div className="start-grid">
+                <button className="open-document" onClick={() => void handleOpen()}>
+                  <span className="home-paper" aria-hidden="true">
+                    <span className="paper-behind" />
+                    <span className="paper-front">
+                      <img src={appIcon} alt="" />
+                    </span>
+                  </span>
+                  <span className="open-copy">
+                    <strong>Open PDF</strong>
+                    <small>Or drop a PDF here</small>
+                  </span>
+                  <FolderOpen size={24} />
+                </button>
+                <div className="start-secondary">
+                  <button onClick={() => setDialog('new')}>
+                    <FilePlus2 size={23} />
+                    <span>
+                      <strong>New PDF</strong>
+                      <small>Blank, lined, grid or dotted paper</small>
+                    </span>
+                  </button>
+                  <button onClick={newBoard}>
+                    <Presentation size={23} />
+                    <span>
+                      <strong>Whiteboard</strong>
+                      <small>Draw on an infinite canvas</small>
+                    </span>
+                  </button>
+                </div>
               </div>
-              <div className="empty-hint">
-                <strong>Tools</strong>
-                <span>Select <kbd>V</kbd></span>
-                <span>Highlight <kbd>H</kbd></span>
-                <span>Draw Ink <kbd>D</kbd></span>
-                <span>Text <kbd>T</kbd></span>
-                <span>Shapes <kbd>S</kbd></span>
-                <span>Note <kbd>N</kbd></span>
-                <span>Image <kbd>I</kbd></span>
-                <span>Eraser <kbd>E</kbd></span>
-                <span>Chapters <kbd>Ctrl+B</kbd></span>
-                <span>Switch Tabs <kbd>Ctrl+Tab</kbd></span>
-              </div>
+              <h2>PDF tools</h2>
+              <ToolGrid onChoose={chooseTool} />
               {isWebRuntime && (
                 <div className="web-storage-section">
                   <div className="web-storage-header">
@@ -2387,9 +2721,7 @@ export default function App() {
                         <div key={item.id} className="saved-browser-item">
                           <div className="saved-browser-meta">
                             <span className="saved-browser-name">{item.fileName}</span>
-                            <span className="saved-browser-size">
-                              {formatFileSize(item.sizeBytes)}
-                            </span>
+                            <span className="saved-browser-size">{formatFileSize(item.sizeBytes)}</span>
                           </div>
                           <div className="saved-browser-actions">
                             <button
@@ -2427,10 +2759,10 @@ export default function App() {
           </div>
         )}
 
-        {activeTab && (
+        {activeTab && !zen && (
           <SpoilerCoverLayer
             covers={spoilerCovers}
-            globalHidden={spoilersGlobalHidden}
+            key={`covers-${activeTab.tabId}`}
             onUpdateCover={handleUpdateSpoilerCover}
             onDuplicateCover={handleDuplicateSpoilerCover}
             onNewCover={handleNewSpoilerCover}
@@ -2440,10 +2772,12 @@ export default function App() {
       </div>
 
       {tourOpen && activeTab && (
-        <StartTour onClose={() => {
-          setOfferTour(false);
-          setTourOpen(false);
-        }} />
+        <StartTour
+          onClose={() => {
+            setOfferTour(false);
+            setTourOpen(false);
+          }}
+        />
       )}
 
       {loadingState && <LoadingOverlay state={loadingState} />}

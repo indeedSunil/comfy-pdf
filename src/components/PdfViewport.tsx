@@ -1,3 +1,4 @@
+import { paperStyle } from '../core/paper';
 import {
   useCallback,
   useEffect,
@@ -50,13 +51,16 @@ interface PendingSelectionPayload {
   perPage: Array<{ pageIndex: number; quads: PdfQuad[] }>;
 }
 
-interface PdfViewportProps {
+export interface PdfViewportProps {
+  protectedPdf?: boolean;
   tabKey: string;
   pdfDoc: PDFDocumentProxy;
   pageSizes: PageSizePt[];
   zoom: number;
   theme: ThemeMode;
   sideMarginsExpanded: boolean;
+  whiteMargins: boolean;
+  onComment: (id: string, comment: string) => void;
   initialScroll: { scrollLeft: number; scrollTop: number };
   toolMode: ToolMode;
   highlightColor: string;
@@ -86,6 +90,7 @@ interface PdfViewportProps {
   onRecolorHighlight: (highlightId: string, color: string) => void;
   onDeleteHighlight: (highlightId: string) => void;
   onAddText: (annot: TextAnnotation) => void;
+  onTextDefaults: (patch: Partial<TextStyleConfig>) => void;
   onUpdateText: (id: string, patch: Partial<TextAnnotation>) => void;
   onDeleteText: (id: string) => void;
   onAddNote: (annot: NoteAnnotation) => void;
@@ -155,12 +160,15 @@ function findLastPageStartingBefore(relTops: Float64Array, relY: number): number
 }
 
 export function PdfViewport({
+  protectedPdf,
   tabKey,
   pdfDoc,
   pageSizes,
   zoom,
   theme,
   sideMarginsExpanded,
+  whiteMargins,
+  onComment,
   initialScroll,
   toolMode,
   highlightColor,
@@ -189,6 +197,7 @@ export function PdfViewport({
   onDeleteHighlight,
   onAddText,
   onUpdateText,
+  onTextDefaults,
   onDeleteText,
   onAddNote,
   onUpdateNote,
@@ -626,6 +635,15 @@ export function PdfViewport({
       });
       el.scrollLeft = centered.scrollLeft;
       el.scrollTop = centered.scrollTop;
+    } else if (prevZoomStateRef.current?.tabKey === tabKey) {
+      // Extra margin space can appear after annotation hydration. Keep the page
+      // in view when the stage grows beyond the phone's screen.
+      const previous = prevZoomStateRef.current;
+      if (previous.padLeft !== currentPadLeft || previous.layout.maxWidthPx !== pageLayout.maxWidthPx) {
+        const oldOverflow = Math.max(0, previous.layout.maxWidthPx + previous.padLeft * 2 - el.clientWidth);
+        const newOverflow = Math.max(0, pageLayout.maxWidthPx + currentPadLeft * 2 - el.clientWidth);
+        el.scrollLeft += (newOverflow - oldOverflow) / 2;
+      }
     }
     prevZoomStateRef.current = {
       tabKey,
@@ -1015,6 +1033,7 @@ export function PdfViewport({
         anchorRect,
         highlightId: highlight.id,
         currentColor: highlight.color,
+        comment: highlight.comment,
       });
     },
     []
@@ -1109,8 +1128,10 @@ export function PdfViewport({
         </div>
       )}
 
-      {popover && (
+      {!protectedPdf && popover && (
         <SelectionPopover
+          key={popover.mode === 'highlight' ? popover.highlightId : 'selection'}
+          onComment={onComment}
           state={popover}
           onHighlightSelection={(color) => {
             if (pendingSelectionRef.current) {
@@ -1153,8 +1174,12 @@ export function PdfViewport({
             pageIdx >= virtualRange.renderStart && pageIdx <= virtualRange.renderEnd;
           return (
             <PdfPageView
-              key={`${tabKey}-${page.pageNumber}`}
+              key={`${tabKey}-${page.pageNumber}-${page.sheetId ?? page.sourceNumber ?? page.pageNumber}`}
               pdfDoc={pdfDoc}
+              protectedPdf={protectedPdf}
+              whiteMargins={whiteMargins}
+              sourceNumber={page.sourceNumber}
+              paperBackground={page.paper ? paperStyle(page.paper, zoom) : undefined}
               findQuery={findMatch?.query ?? ''}
               activeMatch={findMatch?.page === page.pageNumber ? findMatch : null}
               onRevealMatch={revealMatch}
@@ -1187,6 +1212,7 @@ export function PdfViewport({
               onUpdateImage={onUpdateImage}
               onDeleteImage={handleDeleteImageById}
               onAddText={onAddText}
+              onTextDefaults={onTextDefaults}
               onUpdateText={onUpdateText}
               onDeleteText={handleDeleteTextById}
               onOpenNote={handleOpenNoteById}

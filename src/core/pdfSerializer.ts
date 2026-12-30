@@ -30,8 +30,13 @@ import type {
   TextFontFamily,
   TextStyleConfig,
 } from '../types/annotations';
-import { FONT_LABELS, isFontFamily, isFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE } from '../types/annotations';
+import { resolveMarginTextColor } from './preferences';
+import { arrowWings } from './shapeGeometry';
+import { SIDE_MARGIN_PT, isLine, FONT_LABELS, isFontFamily, isFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE } from '../types/annotations';
 import { readTextRuns, textRuns } from './textRuns';
+import { boardBounds, translate } from './board';
+import { drawPaper, resizeBoard } from './pdfPaper';
+import type { PaperChanges } from './paper';
 import { normalizeFontNames } from './pdfFontNames';
 import { isMarginAnnotation } from './annotationData';
 import { base64ToBytes, bytesToBase64 } from './base64';
@@ -229,14 +234,19 @@ function validMarginItem(item: Annotation, pages: number): boolean {
   const color = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
   const point = (p: PdfPoint) => p && Number.isFinite(p.x) && Number.isFinite(p.y);
   switch (item.type) {
+    case 'highlight':
+      return color(item.color) && Number.isFinite(item.opacity) && Array.isArray(item.quads) &&
+        item.quads.length > 0 && item.quads.every(q => Array.isArray(q) && q.length === 8 && q.every(Number.isFinite)) &&
+        (item.comment === undefined || typeof item.comment === 'string') &&
+        (item.text === undefined || typeof item.text === 'string');
     case 'text':
-      return point(item) && color(item.color) && typeof item.text === 'string' &&
+      return (item.markdown === undefined || typeof item.markdown === 'string') && point(item) && color(item.color) && typeof item.text === 'string' &&
         Number.isFinite(item.width) && isFontSize(item.fontSize) && isFontFamily(item.fontFamily) &&
         [item.bold, item.italic, item.underline].every(v => typeof v === 'boolean');
     case 'note':
       return point(item) && color(item.color) && typeof item.text === 'string';
     case 'shape':
-      return ['line', 'rect', 'circle'].includes(item.shapeKind) && color(item.color) &&
+      return ['line', 'arrow', 'rect', 'circle'].includes(item.shapeKind) && color(item.color) &&
         (!item.fillColor || item.fillColor === 'transparent' || color(item.fillColor)) &&
         [item.x1, item.x2, item.y1, item.y2, item.strokeWidth, item.opacity].every(Number.isFinite);
     case 'image':
@@ -332,7 +342,8 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
           quads,
           color,
           opacity,
-          text: contents,
+          text: readTextValue(entry.get(PDFName.of('EFQuote'))) ?? contents,
+          comment: entry.has(PDFName.of('EFQuote')) || !createdByApp ? contents : undefined,
           createdByApp,
           pdfName: nm,
           sourceKey,
@@ -381,6 +392,7 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
         const textAnnot: TextAnnotation = {
           id: stableId,
           type: 'text',
+          markdown: readTextValue(entry.get(PDFName.of('EFMarkdown'))),
           pageIndex,
           x: minX,
           y: maxY,
@@ -412,8 +424,10 @@ function parseAnnotationsFromLoadedDoc(pdfDoc: PDFDocument): {
           subtype === 'Line' ? readNumberArray(pdfDoc, entry.get(PDFName.of('L'))) : undefined;
         if (!rect || rect.length < 4) continue;
 
+        const endings = pdfDoc.context.lookup(entry.get(PDFName.of('LE')));
+        const arrow = endings instanceof PDFArray && ['OpenArrow','ClosedArrow'].includes(readTextValue(endings.get(1)) ?? '');
         const shapeKind: ShapeKind =
-          subtype === 'Square' ? 'rect' : subtype === 'Circle' ? 'circle' : 'line';
+          subtype === 'Square' ? 'rect' : subtype === 'Circle' ? 'circle' : arrow ? 'arrow' : 'line';
 
         let strokeWidth = 2.5;
         const bsObj = pdfDoc.context.lookup(entry.get(PDFName.of('BS')));
@@ -900,7 +914,7 @@ function createShapeAppearanceRef(
 ): PDFRef {
   const hasFill = Boolean(shape.fillColor && shape.fillColor !== 'transparent');
   const fillRgb = hasFill && shape.fillColor ? hexToPdfRgb(shape.fillColor) : null;
-  const hasStroke = shape.strokeWidth > 0 || shape.shapeKind === 'line';
+  const hasStroke = shape.strokeWidth > 0 || isLine(shape.shapeKind);
   const strokeW = shape.strokeWidth > 0 ? shape.strokeWidth : 1;
   const cmds: string[] = [
     'q',
@@ -916,10 +930,15 @@ function createShapeAppearanceRef(
   // Paint operator: stroke+fill (B), fill only for no-border (f), stroke only (S)
   const paintOp = fillRgb ? (hasStroke ? 'B' : 'f') : 'S';
 
-  if (shape.shapeKind === 'line') {
+  if (isLine(shape.shapeKind)) {
     cmds.push(
       `${fmtNum(shape.x1)} ${fmtNum(shape.y1)} m ${fmtNum(shape.x2)} ${fmtNum(shape.y2)} l S`
     );
+    if (shape.shapeKind === 'arrow') {
+      for (const wing of arrowWings(shape, strokeW)) {
+        cmds.push(`${fmtNum(wing.x)} ${fmtNum(wing.y)} m ${fmtNum(shape.x2)} ${fmtNum(shape.y2)} l S`);
+      }
+    }
   } else if (!hasStroke && !fillRgb) {
     // Nothing visible to paint (no border and no fill)
   } else {
@@ -1013,15 +1032,91 @@ function createNoteAppearanceRef(
 export async function writeAnnotationsToPdf(
   pdfBytes: Uint8Array,
   annotations: Annotation[],
-  deletedKeys: Set<string> = new Set()
+  deletedKeys: Set<string> = new Set(),
+  changes: PaperChanges = {}
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(pdfBytes, {
     updateMetadata: false,
   });
 
   normalizeFontNames(pdfDoc);
-  const pages = pdfDoc.getPages();
   const replaced: PDFObject[] = [];
+  const sourceIndices = new Map<PDFRef, number>();
+  if (changes.inserted?.length) {
+    const sheetKey = PDFName.of('EFSheetID');
+    const existing = new Set<string>();
+    pdfDoc.getPages().forEach((page, i) => {
+      sourceIndices.set(page.ref, i);
+      const id = readTextValue(page.node.get(sheetKey));
+      if (id) existing.add(id);
+    });
+    for (const { index, widthPt, heightPt, paper, sheetId } of changes.inserted) {
+      if (sheetId && existing.has(sheetId)) continue;
+      const page = pdfDoc.insertPage(index, [widthPt, heightPt]);
+      if (sheetId) page.node.set(sheetKey, PDFString.of(sheetId));
+      drawPaper(pdfDoc, page, paper);
+    }
+  }
+  if (changes.board) {
+    const bounds = boardBounds(annotations, changes.board);
+    resizeBoard(pdfDoc, pdfDoc.getPage(0), bounds.width, bounds.height, changes.board, replaced);
+    annotations = annotations.map(a => translate(a, -bounds.x, -bounds.y));
+  }
+  const pages = pdfDoc.getPages();
+  if (changes.expandMargins && !changes.board) {
+    const offset = SIDE_MARGIN_PT;
+    for (const page of pages) {
+      const media = page.getMediaBox(),
+        crop = page.getCropBox();
+      if (
+        page.getRotation().angle % 360 ||
+        crop.x ||
+        crop.y ||
+        media.x ||
+        media.y ||
+        crop.width !== media.width ||
+        crop.height !== media.height
+      ) {
+        throw Error(
+          'Expanded margins require uncropped, unrotated pages. Choose original page size to export this document.'
+        );
+      }
+      page.setSize(media.width + 2 * offset, media.height);
+      page.translateContent(offset, 0);
+      const entries = page.node.Annots();
+      for (let i = 0; entries && i < entries.size(); i++) {
+        const entry = entries.lookup(i);
+        if (!(entry instanceof PDFDict)) continue;
+        for (const key of ['Rect', 'L', 'QuadPoints', 'Vertices', 'CL']) {
+          const coords = readNumberArray(pdfDoc, entry.get(PDFName.of(key)));
+          if (coords)
+            entry.set(
+              PDFName.of(key),
+              pdfDoc.context.obj(coords.map((v, j) => (j % 2 ? v : v + offset)))
+            );
+        }
+        const strokes = readNestedNumberArrays(pdfDoc, entry.get(PDFName.of('InkList')));
+        if (strokes)
+          entry.set(
+            PDFName.of('InkList'),
+            pdfDoc.context.obj(strokes.map((s) => s.map((v, j) => (j % 2 ? v : v + offset))))
+          );
+      }
+    }
+    // Margin text can adapt to a dark editor background. The exported paper
+    // is white, so use the same contrast as the editor's white margins.
+    annotations = annotations.map((a) => {
+      const page = pages[a.pageIndex];
+      if (a.type === 'text' && page && isMarginAnnotation(a, page.getWidth() - 2 * offset)) {
+        const runs = a.runs?.map(({ end, style }) => ({
+          end,
+          style: { ...style, color: resolveMarginTextColor(style.color, 'light') },
+        }));
+        return translate({ ...a, runs, color: resolveMarginTextColor(a.color, 'light') }, offset, 0);
+      }
+      return translate(a, offset, 0);
+    });
+  }
   const oldMargin = pdfDoc.catalog.get(PDFName.of(EF_MARGIN_CATALOG_KEY));
   if (oldMargin) replaced.push(oldMargin);
   const appAnnotationsByPage = new Map<number, Annotation[]>();
@@ -1032,7 +1127,7 @@ export async function writeAnnotationsToPdf(
     const page = pages[annot.pageIndex];
     if (!page) continue;
 
-    if (isMarginAnnotation(annot, page.getWidth())) {
+    if (!changes.expandMargins && isMarginAnnotation(annot, page.getWidth())) {
       marginAnnotations.push(annot);
       continue;
     }
@@ -1061,7 +1156,7 @@ export async function writeAnnotationsToPdf(
         if (dict instanceof PDFDict) {
           const nm = readTextValue(dict.get(PDFName.of('NM')));
           const subtype = readTextValue(dict.get(PDFName.of('Subtype')));
-          const sourceKey = nm ?? (rawRef instanceof PDFRef ? `ref:${rawRef.tag}` : `idx:${pageIndex}:${i}`);
+          const sourceKey = nm ?? (rawRef instanceof PDFRef ? `ref:${rawRef.tag}` : `idx:${sourceIndices.get(page.ref) ?? pageIndex}:${i}`);
           if (
             isEditableEntry(pdfDoc, dict, subtype, nm) &&
             (nm?.startsWith(APP_ANNOT_PREFIX) || deletedKeys.has(sourceKey))
@@ -1100,7 +1195,10 @@ export async function writeAnnotationsToPdf(
           P: page.ref,
           AP: { N: apRef },
         });
-        if (annot.text) {
+        if (annot.comment) {
+          hlDict.set(PDFName.of('EFQuote'), PDFHexString.fromText(annot.text ?? ''));
+          hlDict.set(PDFName.of('Contents'), PDFHexString.fromText(annot.comment));
+        } else if (annot.text) {
           hlDict.set(PDFName.of('Contents'), PDFHexString.fromText(annot.text));
         }
 
@@ -1143,6 +1241,7 @@ export async function writeAnnotationsToPdf(
           AP: { N: apRef },
         });
 
+        if (annot.markdown) textDict.set(PDFName.of('EFMarkdown'), PDFHexString.fromText(annot.markdown));
         if (annot.runs?.length) {
           const bytes = new TextEncoder().encode(JSON.stringify(annot.runs));
           textDict.set(PDFName.of('EFTextRuns'), pdfDoc.context.register(pdfDoc.context.flateStream(bytes)));
@@ -1150,13 +1249,13 @@ export async function writeAnnotationsToPdf(
         const ref = pdfDoc.context.register(textDict);
         keptRefs.push(ref);
       } else if (annot.type === 'shape') {
-        const pad = Math.max(2, annot.strokeWidth + 1);
+        const pad = annot.shapeKind === 'arrow' ? 9 + annot.strokeWidth * 4 : Math.max(2, annot.strokeWidth + 1);
         const minX = fmtNum(Math.min(annot.x1, annot.x2));
         const maxX = fmtNum(Math.max(annot.x1, annot.x2));
         const minY = fmtNum(Math.min(annot.y1, annot.y2));
         const maxY = fmtNum(Math.max(annot.y1, annot.y2));
         const rect: PdfRect =
-          annot.shapeKind === 'line'
+          isLine(annot.shapeKind)
             ? [fmtNum(minX - pad), fmtNum(minY - pad), fmtNum(maxX + pad), fmtNum(maxY + pad)]
             : [minX, minY, maxX, maxY];
 
@@ -1184,7 +1283,10 @@ export async function writeAnnotationsToPdf(
           P: page.ref,
           AP: { N: apRef },
         });
-        if (annot.shapeKind === 'line') {
+        if (annot.shapeKind === 'arrow') {
+          shapeDict.set(PDFName.of('LE'), pdfDoc.context.obj(['None', 'OpenArrow']));
+        }
+        if (isLine(annot.shapeKind)) {
           shapeDict.set(
             PDFName.of('L'),
             pdfDoc.context.obj([
@@ -1350,5 +1452,5 @@ export async function writeAnnotationsToPdf(
   }
 
   releaseReplacedObjects(pdfDoc, replaced);
-  return pdfDoc.save({ useObjectStreams: false });
+  return pdfDoc.save({ useObjectStreams: changes.compact ?? false });
 }

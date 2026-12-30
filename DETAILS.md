@@ -14,6 +14,29 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 
 ## Directory & File Map
 
+### Passwords and tab isolation
+- `src/core/pdfLoader.ts` forwards PDF.js password requests to `src/components/PasswordDialog.tsx`. Each pending open gets its own callback. Protected PDFs render with native appearances in read-only mode, without editor hydration or writes.
+- `src/core/pdfPassword.ts` loads LibPDF only for explicit password removal. Require successful authentication and owner or modify access. Open a separate editable tab without the source handle or automatic browser storage. `tests/pdfPassword.test.ts` covers these checks and input preservation.
+- `src/components/Toolbar.tsx` groups the brand menu into document commands, view, storage, help and reset. Dismiss open menus in the capture phase of pointerdown. The workspace must use distinct React keys for documents and covers, even for one tab. Shared keys orphaned whiteboard elements when switching tabs.
+
+### PDF tools and workspace
+- `src/components/PdfTools.tsx` — Shared 13-tool grid on Home and in the editor, file and range controls, export options and separate destructive confirmations. Add pages reuses PaperDialog.
+- `src/core/pdfTools.ts` — Local page assembly, ordered ranges, split, merge, conversion from images, numbering, watermarking and lossless object stream compression. Page assembly remaps margin data, assigns fresh IDs on duplicates and declines interactive forms.
+- `src/core/exportFile.ts` — Explicit PDF export or PDF.js rendering of a selected page to PNG/JPEG. Desktop `src-tauri/src/lib.rs` handles raw `export_page_image` with a native picker, PNG/JPEG header and extension checks and atomic write. Export keeps the current save target.
+- `src/core/pdfSerializer.ts` — Native arrow line endings and optional expanded export. Translate page content and annotation geometry into a wider page for external viewers. Normal saves retain private margins.
+- `src/components/useZenMode.ts` — Browser and Tauri fullscreen, compact fallback, keeps tabs visible. Only leave fullscreen automatically if Zen entered it.
+- `src/App.tsx` — Wait for hydration before export or clearing. Reset restores the opening snapshot, including original annotations, paper and page order. Clear removes editable annotations and records third-party deletion keys. Both use normal undo and autosave handling.
+- `tests/workspace.test.ts` — Tool defaults, cover toggling, arrows, expanded export, ranges and PDF tool results.
+
+### Notebook and whiteboard editing
+- `src/core/paper.ts` — Blank, lined, grid and dot templates, CSS preview, board metadata validation and inserted page mapping. `PageSizePt.sourceNumber` tracks the original PDF.js page. Generated pages have a `paper` and `sheetId`. Page numbers remain one-based in the UI.
+- `src/core/pdfPaper.ts` — New document construction, vector tiling patterns, resizing whiteboard export pages and replacement of generated background streams.
+- `src/components/PaperDialog.tsx` — Shared modal, + tab chooser, new PDF, page insertion and board background settings. The sample remains available through the optional tour.
+- `src/core/board.ts` and `src/components/Whiteboard.tsx` — Infinite camera with PDF-point projection, fit to drawing, wheel/touch navigation and a bounded rendering window using PdfPageView and the existing annotation tools.
+- `src/core/markdown.ts` and `src/components/MarkdownDialog.tsx` — Marked lexer to plain text and styled runs, no HTML rendering. Markdown source round-trips through /EFMarkdown until direct formatted editing. Text dropdown starts placement.
+- `src/components/AreaHighlighter.tsx` and `SelectionPopover.tsx` — Side-margin highlights and linked comments. On-page highlights store a comment in /Contents and the selection in /EFQuote. Margin highlights use /EFMarginData. White margins and decimal pen widths are per document.
+- `tests/notebook.test.ts` — Page insertion and links, replay safety, Markdown, margin notes, pen widths, negative coordinates and board persistence.
+
 ### Implemented (M0–M7)
 - `LICENSE` — GNU General Public License v3.0 (`GPL-3.0-only`).
 - `CONTRIBUTING.md` — Open-source contribution guide & invariants checklist.
@@ -37,7 +60,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `src/types/tabs.ts` — Multi-tab state (`PdfTabState`, `HistorySnapshot`, `preFitZoom`, per-tab `settings: DocumentSettings`, cached `outline` & `metadata`).
 - `src/core/base64.ts` — Pure chunked Uint8Array <-> Base64 helpers shared by `fileAdapter` and `/Stamp` image serialization.
 - `src/core/coords.ts` — Zoom clamping, `stageGutter` and `fitPageZoom` for the responsive stage, `computeFocalScroll`, centered-page `computeCenteredPageFocalScroll` (supporting distinct `oldPadLeft`), `computeZoomPreviewTransform` (zero-snap GPU zoom preview), PDF 72-DPI transforms, `mergeLineRects`, `screenRectToPdfQuad`.
-- `src/core/spoilerCovers.ts` — Lightweight study spoiler-cover state/geometry/persistence (`edgeflow.spoilerCovers.v1`, `#303030` default, curtain mode, move/edge-resize clamping).
+- `src/core/spoilerCovers.ts` — Tab-local cover geometry and show/hide logic. The app ignores legacy global cover storage.
 - `src/core/imageUtils.ts` — PNG/JPEG passthrough & WebP/GIF/BMP-to-PNG normalization plus default PDF placement math.
 - `src/core/inkMath.ts` — Coalesced pointer extraction, `buildPenCursorCss`, `perfect-freehand` polygons, hit-testing (ink/highlight/text/shape/note/image), `clipStrokeByCircle`, `applyPartialEraseToAnnotations`.
 - `src/core/annotationData.ts` — Lightweight margin geometry and single-pass annotation token scanner shared by renderer and worker.
@@ -49,7 +72,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `src/core/pdfLoader.ts` — Isolated per-tab `PDFWorker` (`loadPdfDocument`, `destroyPdfDocument`), `shouldUseVectorFontPaths` (`disableFontFace: true`, `useSystemFonts: false` on WebKit2GTK/Tauri to eliminate `☒` tofu ligature boxes via exact Path2D glyphs), bundled `cMapUrl`/`standardFontDataUrl`, safe `pdfBytes.slice()` load, and O(1) `getInitialPageSizes`.
 - `src/core/pdfSearch.ts` — Cancellable, sequential PDF.js text search with progressive page counts, literal matching across text items and line breaks, and UTF-16 ranges for visible highlights.
 - `src/core/pdfMetadata.ts` — `extractPdfMetadata`, `extractPdfOutline` (chapters/TOC tree), `formatFileSize`, `formatPdfInfoDate`, `formatPageDimensions`.
-- `src/core/preferences.ts` — Validated `localStorage` persistence: global app chrome (`edgeflow.preferences.v1` for dock layout, `theme`, and `autosaveOptIn`, default false), `resolveMarginTextColor` (adaptive monochrome margin text polarity for dark/light mode), plus LRU-capped (200) per-PDF settings (`edgeflow.docSettings.v1` keyed by `path:`/`name:` for zoom, page, scroll position, side margins, sidebar open/tab, and tool colors/widths/styles).
+- `src/core/preferences.ts` — Validated `localStorage` persistence: global app chrome (`edgeflow.preferences.v1` for dock layout, `theme`, and `autosaveOptIn`, default false), `resolveMarginTextColor` (adaptive monochrome margin text polarity for dark/light mode), plus LRU-capped (200) per-PDF settings (`edgeflow.docSettings.v1` keyed by `path:`/`name:` for zoom, page, scroll position, side margins, sidebar open/tab, and legacy styles). Shared tool defaults in `comfypdf.annotationDefaults.v1` take priority across tabs and restarts.
 - `src/core/shapeGeometry.ts` — Shape hit-testing, move/8-handle resize, 45° line snap, `straightLinePoints` (Shift+Pen).
 - `src/core/textSelectionGuard.ts` — Clean-room PDF.js `.endOfContent` `selectionchange` boundary guard preventing drag-selection across empty page whitespace from selecting the whole PDF, plus NUL-byte copy sanitization.
 - `src/core/windowControls.ts` — Tauri v2 client-side window control bridge (`startWindowDrag`, `startWindowResize`, `minimizeWindow`, `toggleMaximizeWindow`, `setWindowAlwaysOnTop`, `resizeWindowPreset`, `centerWindow`, `closeWindow`).
@@ -65,7 +88,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `src/components/PdfSidebar.tsx` — Collapsible left sidebar (`Ctrl+B`) with searchable recursive **Chapters** (TOC) tree (collapsed by default; expands only the clicked chapter, resets on tab switch) and **Info** (PDF metadata) inspector.
 - `src/components/TabBar.tsx` — Integrated desktop window title & multi-PDF tab bar: click-and-drag move, double-click maximize, top-left/right-click Window Menu (Minimize, Maximize/Restore, Always on Top, Resize Presets, Center, Close), browser-style `+` button beside last tab, and Minimize/Maximize/Close buttons.
 - `src/components/WindowResizeHandles.tsx` — 8-direction (`N/S/E/W/NW/NE/SW/SE`) client-side resize grips for Wayland/Hyprland & X11 frameless resizing.
-- `src/components/Toolbar.tsx` — Floating toolbar (`BookOpen` sidebar toggle, bug report shortcut, `…` menu for Autosave/Status/SaveAs/Top-or-Bottom dock/Appearance), Fit-Width toggle, Select/Highlight/Draw/Text/Shape/Note/Image/Dual-Eraser, plus lightweight `Cover` (Spoiler Cover) split menu.
+- `src/components/Toolbar.tsx` — ComfyPDF menu, document navigation, file actions and Zen live on TabBar. The floating bar contains editing tools and study covers. The menu includes save preferences, clear/reset, appearance and bug reporting.
 - `src/components/SpoilerCoverLayer.tsx` — Floating plain-rectangle study cover overlay (move, 8-edge resize, right-click menu for Lock/Click-Through/Curtain/Color/Opacity/Duplicate/Hide, `Arrow`/`Shift+Arrow`/`Ctrl+Arrow`/`Esc`).
 - `src/components/StartTour.tsx` — Optional six-step walkthrough anchored to the current toolbar, offered on the welcome screen until first use (`folio.tour.seen.v1`) and replayable from More. Launching without a document opens the bundled sample.
 - `src/components/useAnnotationPopover.ts` — Places text formatting and note controls inside the visible PDF viewport and accounts for the bottom dock.
@@ -77,7 +100,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `src/components/PdfViewport.tsx` — True O(log N) windowed DOM virtualizer (`1800px` mount / `1200px` render overscan, ~6–8 mounted `PdfPageView` slots with exact flex-compensated top/bottom spacers), rAF zero-re-render dead-center GPU focal zoom (`computeZoomPreviewTransform` + atomic scroll commit), one-shot tab-scoped `jumpRequest` (`lastHandledJumpSeqRef`), stable `useCallback` props, per-tab scroll restoration, text-selection quad snapping, popover orchestration, PDF/image drop target resolution.
 - `src/components/PdfPageView.tsx` — `React.memo`-wrapped stacked PDF canvas (`AnnotationMode.DISABLE`, minimum 2× supersampled rasterization via `computePdfCanvasDpr` capped at 2.5× / 16.7M pixels, lazy mixed-orientation dimension reporting, deterministic offscreen surface & `page.cleanup()` release, 140 ms deferred `TextLayer`) + click-to-select shapes before moving or resizing in Select mode, per-stroke `WeakMap` SVG path cache + rAF live ink/shape coalescing + expanded-gutter surfaces (`marginPt`) + `.endOfContent` selection guard + `ImageAnnotBox`/`TextAnnotBox`/`StickyNotePin`.
 - `src/components/SelectionPopover.tsx` — Floating mini-toolbar (`Highlight` swatches + `Copy`, and recolor/remove on existing highlights).
-- `src/App.tsx` — Multi-tab lifecycle, instant O(1) Page-1 open + original bytes from `pdfDoc.getData()` on save for evicted desktop PDFs of at least 64 MiB + delayed background worker hydration/TOC/metadata, off-thread 1500 ms debounced in-place autosave (`useObjectStreams: false`), per-PDF persisted reading/tool settings (`edgeflow.docSettings.v1`, flushed on close/unload), auto-return to Select after placing text, a Note or a Shape, persisted Spoiler Covers mounted only with an active document (`Ctrl+Alt+H`, `Ctrl+Alt+U`), universal window-wide drag-and-drop, shortcuts (`Ctrl+B`, `Ctrl+W`, `Ctrl+Tab`, `V/H/D/T/S/N/I/E`).
+- `src/App.tsx` — Multi-tab lifecycle, instant O(1) Page-1 open + original bytes from `pdfDoc.getData()` on save for evicted desktop PDFs of at least 64 MiB + delayed background worker hydration/TOC/metadata, off-thread 1500 ms debounced in-place autosave (`useObjectStreams: false`), per-PDF persisted reading/tool settings (`edgeflow.docSettings.v1`, flushed on close/unload), auto-return to Select after placing text, a Note or a Shape, session-only Spoiler Covers scoped to each tab (`Ctrl+Alt+H`, `Ctrl+Alt+U`), universal window-wide drag-and-drop, shortcuts (`Ctrl+B`, `Ctrl+W`, `Ctrl+Tab`, `V/H/D/T/S/N/I/E`).
 - `tests/` — Vitest suites (`textEditor.test.ts`, `coords.test.ts`, `inkMath.test.ts`, `pdfLoader.test.ts`, `pdfSearch.test.ts`, `pdfSerializer.test.ts`, `fileAdapter.test.ts`, `preferencesAndMeta.test.ts`, `shapeGeometry.test.ts`, `spoilerCovers.test.ts`, `webStorage.test.ts`, `stress.test.ts`).
 - `src-tauri/` — Tauri v2 native Rust shell (`comfypdf` / `comfypdf_lib`, `io.github.indeedsunil.foliopdf`, `targets: "all"`): `Cargo.toml` (`GPL-3.0-only`), `tauri.conf.json` (`decorations: false`), `capabilities/default.json` (`core:window:allow-*`), `src/main.rs` (native GPU-composited entry), `src/lib.rs` (session file grants, borrowed raw IPC bodies, close-flush guard, `app_handle().emit` drag-drop), `src/file_service.rs` (`stat_pdf_file`, `read_raw_bytes`, atomic `temp -> sync_all -> rename` + mtime conflict + Rust tests), `icons/` (`16`, `32`, `48`, `128`, `128@2x`, `icon.png`, `icon.ico`, `icon.icns`).
 - `scripts/run-tauri.mjs` — Runs `cargo`/`tauri` with `RUSTUP_HOME`/`CARGO_HOME`/`XDG_CACHE_HOME` pinned to `./.toolchain/` (workspace-local Rust, gitignored).
@@ -111,6 +134,8 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `npm run inspect-pdf -- <file.pdf>` — Inspect PDF `/Annots` dictionaries.
 
 ## Current Milestone Status
+- [x] ComfyPDF v0.6.0 — Password prompts, permission-aware password removal, categorized menus, whiteboard tab isolation, Zen mode, PDF tools, arrows, per-tab covers, export and confirmed resets.
+- [x] Notebook and whiteboard milestone — New and insertable templates, white margins, edge highlights, linked highlight notes, Markdown, custom draw widths and reusable infinite whiteboards.
 - [x] M0: Project setup, token-saving docs, legal clean-room study, PDF inspector (Complete)
 - [x] M1: Minimal Electron + Vite shell, atomic in-place file service, virtualized viewport & compositor focal zoom (Complete)
 - [x] M2: Aligned text layer, text-snapped highlighter & floating selection popover (Complete)

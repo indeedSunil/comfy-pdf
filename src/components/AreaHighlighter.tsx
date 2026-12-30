@@ -5,6 +5,7 @@ import type { PdfQuad } from '../types/annotations';
 interface Props {
   pageIndex: number;
   widthPt: number;
+  marginPt: number;
   heightPt: number;
   color: string;
   onCommit: (pageIndex: number, quad: PdfQuad) => void;
@@ -13,7 +14,7 @@ interface Props {
 
 // Work in page-sized units so a horizontal stroke stays one line tall at any zoom.
 export function AreaHighlighter({
-  pageIndex, widthPt, heightPt, color, onCommit, onDrawingStateChange,
+  pageIndex, widthPt, marginPt, heightPt, color, onCommit, onDrawingStateChange,
 }: Props) {
   const drag = useRef<(ScreenPoint & { id: number }) | null>(null);
   const [preview, setPreview] = useState<ScreenRect | null>(null);
@@ -26,7 +27,8 @@ export function AreaHighlighter({
   function point(event: PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     return {
-      x: Math.max(0, Math.min(widthPt, (event.clientX - bounds.left) * widthPt / bounds.width)),
+      x: Math.max(-marginPt, Math.min(widthPt + marginPt,
+        (event.clientX - bounds.left) * (widthPt + 2 * marginPt) / bounds.width - marginPt)),
       y: Math.max(0, Math.min(heightPt, (event.clientY - bounds.top) * heightPt / bounds.height)),
     };
   }
@@ -56,7 +58,8 @@ export function AreaHighlighter({
   return (
     <svg
       className="area-highlighter"
-      width="100%" height="100%" viewBox={`0 0 ${widthPt} ${heightPt}`}
+      style={{ left: `${-100 * marginPt / widthPt}%`, width: `${100 + 200 * marginPt / widthPt}%` }}
+      height="100%" viewBox={`${-marginPt} 0 ${widthPt + 2 * marginPt} ${heightPt}`}
       preserveAspectRatio="none"
       aria-hidden="true"
       onPointerDown={(event) => {

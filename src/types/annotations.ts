@@ -7,6 +7,7 @@ export type ToolMode =
   | 'highlight'
   | 'ink'
   | 'text'
+  | 'markdown'
   | 'shape'
   | 'note'
   | 'eraser';
@@ -38,7 +39,11 @@ export function isFontSize(value: unknown): value is number {
   return typeof value === 'number' && value >= MIN_FONT_SIZE && value <= MAX_FONT_SIZE;
 }
 
-export type ShapeKind = 'rect' | 'circle' | 'line';
+export type ShapeKind = 'rect' | 'circle' | 'line' | 'arrow';
+
+export function isLine(kind: ShapeKind) {
+  return kind === 'line' || kind === 'arrow';
+}
 
 export type ToolbarPosition = 'top' | 'bottom';
 
@@ -103,6 +108,7 @@ export interface HighlightAnnotation {
   color: string;
   opacity: number;
   text?: string;
+  comment?: string;
   createdByApp: boolean;
   pdfName?: string;
   sourceKey?: string;
@@ -137,6 +143,7 @@ export interface TextAnnotation extends TextStyleConfig {
   text: string;
   /** Omitted when the entire text uses the annotation's default style. */
   runs?: TextRun[];
+  markdown?: string;
   createdByApp: boolean;
   pdfName?: string;
   sourceKey?: string;

@@ -32,7 +32,6 @@ import {
 
 interface SpoilerCoverLayerProps {
   covers: SpoilerCoverItem[];
-  globalHidden: boolean;
   onUpdateCover: (id: string, updater: (prev: SpoilerCoverItem) => SpoilerCoverItem) => void;
   onDuplicateCover: (cover: SpoilerCoverItem) => void;
   onNewCover: (curtain?: boolean) => void;
@@ -58,7 +57,6 @@ const EDGE_HANDLES: Array<{ edge: SpoilerResizeEdge; className: string; curtainA
 
 export function SpoilerCoverLayer({
   covers,
-  globalHidden,
   onUpdateCover,
   onDuplicateCover,
   onNewCover,
@@ -102,9 +100,9 @@ export function SpoilerCoverLayer({
     };
   }, [contextMenu]);
 
-  const visibleCovers = globalHidden ? [] : covers.filter((c) => !c.hidden);
+  const visibleCovers = covers.filter((c) => !c.hidden);
   const activeMenuCover = contextMenu
-    ? covers.find((c) => c.id === contextMenu.coverId) ?? null
+    ? visibleCovers.find((c) => c.id === contextMenu.coverId) ?? null
     : null;
 
   if (visibleCovers.length === 0 && !activeMenuCover) {
@@ -153,6 +151,10 @@ export function SpoilerCoverLayer({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     dragRef.current = null;
+    if (e.type === 'pointerup' && drag.mode === 'move' &&
+        Math.hypot(e.clientX-drag.startX, e.clientY-drag.startY) < 4) {
+      onUpdateCover(drag.coverId, prev=>({...prev, hidden:true}));
+    }
   };
 
   const handleCoverKeyDown = (
@@ -212,6 +214,7 @@ export function SpoilerCoverLayer({
         return (
           <div
             key={cover.id}
+            title={cover.locked ? 'Right-click for cover options' : 'Tap to hide · Drag to move · Right-click for options'}
             tabIndex={cover.clickThrough ? -1 : 0}
             className={`spoiler-cover-box ${focusedId === cover.id ? 'focused' : ''} ${
               cover.locked ? 'locked' : ''

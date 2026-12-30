@@ -361,6 +361,50 @@ fn save_pdf_in_place_raw(
 }
 
 #[tauri::command(async)]
+fn export_page_image(app: AppHandle, request: Request<'_>) -> Result<bool, String> {
+    let meta: RawSaveAsMetaHeader = decode_meta_header(&request)?;
+    let bytes = extract_raw_body(&request)?;
+    let ext = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "png"
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        "jpg"
+    } else {
+        return Err("Expected a PNG or JPEG image".into());
+    };
+    let suggested = meta
+        .default_path
+        .as_deref()
+        .and_then(|p| Path::new(p).file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("page");
+    let (tx, rx) = mpsc::channel();
+    app.dialog()
+        .file()
+        .set_title("Export page image")
+        .add_filter("Image", &[ext])
+        .set_file_name(suggested)
+        .save_file(move |picked| {
+            let _ = tx.send(picked);
+        });
+    let Some(target) = rx.recv().ok().flatten() else {
+        return Ok(false);
+    };
+    let mut path = target.into_path().map_err(|e| e.to_string())?;
+    if path.extension().is_none() {
+        path.set_extension(ext);
+    }
+    if !path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+    {
+        return Err(format!("Choose a .{ext} file"));
+    }
+    atomic_save_pdf_in_place(&path, &bytes, None, true).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command(async)]
 fn save_pdf_as_raw(
     app: AppHandle,
     request: Request<'_>,
@@ -678,6 +722,7 @@ pub fn run() {
             read_binary_file,
             save_pdf_in_place_raw,
             save_pdf_as_raw,
+            export_page_image,
             open_pdf_dialog,
             read_pdf_path,
             read_sample_pdf,

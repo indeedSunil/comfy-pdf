@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import appIcon from '../favicon.svg';
+import type { ReactNode } from 'react';
 import {
   Check,
+  Ellipsis,
   Copy,
   FileText,
   Maximize2,
@@ -26,7 +27,9 @@ import {
 } from '../core/windowControls';
 import type { PdfTabState } from '../types/tabs';
 
-interface TabBarProps {
+export interface TabBarProps {
+  brand: ReactNode;
+  actions: ReactNode;
   tabs: PdfTabState[];
   activeTabId: string | null;
   onSelectTab: (tabId: string) => void;
@@ -40,6 +43,7 @@ interface WindowMenuPos {
 }
 
 export function TabBar({
+  brand, actions,
   tabs,
   activeTabId,
   onSelectTab,
@@ -47,6 +51,10 @@ export function TabBar({
   onNewTab,
 }: TabBarProps) {
   const showDesktopChrome = hasDesktopWindowControls();
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({inline:'nearest',block:'nearest'});
+  },[activeTabId]);
   const [isMaximized, setIsMaximized] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [windowMenu, setWindowMenu] = useState<WindowMenuPos | null>(null);
@@ -84,22 +92,17 @@ export function TabBar({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setWindowMenu(null);
     };
-    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey);
     };
   }, [windowMenu]);
 
-  // Hide the strip in plain web browser mode when 0 tabs are open; always show in desktop app for window chrome
-  if (!showDesktopChrome && tabs.length === 0) {
-    return null;
-  }
-
   const isDragSurfaceTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
-    return !target.closest('button, [role="tab"], .window-context-menu');
+    return !target.closest('button, input, select, a, .tool-split, [role="tab"], .window-context-menu');
   };
 
   const handleTitleBarMouseDown = (e: ReactMouseEvent<HTMLElement>) => {
@@ -143,6 +146,7 @@ export function TabBar({
       onMouseDown={handleTitleBarMouseDown}
       onContextMenu={handleTitleBarContextMenu}
     >
+      {brand}
       {showDesktopChrome && (
         <button
           ref={menuBtnRef}
@@ -152,21 +156,16 @@ export function TabBar({
           title="Window Menu (or right-click top bar)"
           aria-label="Window Menu"
         >
-          <img src={appIcon} width="20" height="20" alt="" draggable={false} />
+          <Ellipsis size={16} />
         </button>
       )}
 
       <div
+        ref={strip}
         className="tab-list"
         role="tablist"
         data-tauri-drag-region={showDesktopChrome ? true : undefined}
       >
-        {tabs.length === 0 && showDesktopChrome && (
-          <span className="titlebar-brand" data-tauri-drag-region>
-            ComfyPDF
-          </span>
-        )}
-
         {tabs.map((tab) => {
           const isActive = tab.tabId === activeTabId;
           return (
@@ -219,8 +218,8 @@ export function TabBar({
           type="button"
           className="tab-add"
           onClick={onNewTab}
-          title="Open PDF in a new tab (Ctrl+O)"
-          aria-label="Open PDF in new tab"
+          title="New tab"
+          aria-label="New tab"
         >
           <Plus size={15} />
         </button>
@@ -230,6 +229,7 @@ export function TabBar({
         )}
       </div>
 
+      {actions}
       {showDesktopChrome && (
         <div className="window-controls" role="group" aria-label="Window controls">
           <button

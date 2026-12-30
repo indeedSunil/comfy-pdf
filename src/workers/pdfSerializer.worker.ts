@@ -16,6 +16,7 @@ export type SerializerWorkerRequest =
       kind: 'write';
       pdfBuffer: ArrayBuffer;
       annotations: Annotation[];
+      changes?: import('../core/paper').PaperChanges;
       deletedKeys: string[];
     };
 
@@ -60,7 +61,7 @@ ctx.onmessage = async (event: MessageEvent<SerializerWorkerRequest>) => {
     const bytes = new Uint8Array(msg.pdfBuffer);
     const saved = msg.kind === 'fonts'
       ? await repairDisplayFonts(bytes)
-      : await writeAnnotationsToPdf(bytes, msg.annotations, new Set(msg.deletedKeys));
+      : await writeAnnotationsToPdf(bytes, msg.annotations, new Set(msg.deletedKeys), msg.changes);
     const buffer = saved.buffer instanceof ArrayBuffer && saved.byteLength === saved.buffer.byteLength
       ? saved.buffer : saved.slice().buffer;
     const res: SerializerWorkerResponse = {

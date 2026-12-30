@@ -6,7 +6,8 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Bold, GripVertical, Italic, Trash2, Underline } from 'lucide-react';
+import { MarkdownDialog } from './MarkdownDialog';
+import { Bold, CodeXml, GripVertical, Italic, Trash2, Underline } from 'lucide-react';
 import { FontControls } from './FontControls';
 import { useAnnotationPopover } from './useAnnotationPopover';
 import { pdfToScreen } from '../core/coords';
@@ -35,6 +36,7 @@ interface TextAnnotBoxProps {
   interactive: boolean;
   onSelect: (id: string) => void;
   onDeselect: () => void;
+  onTextDefaults: (patch: Partial<TextStyleConfig>) => void;
   onUpdate: (id: string, patch: Partial<TextAnnotation>) => void;
   onDelete: (id: string) => void;
   onDrawingStateChange: (active: boolean) => void;
@@ -52,6 +54,7 @@ export function TextAnnotBox({
   onSelect,
   onDeselect,
   onUpdate,
+  onTextDefaults,
   onDelete,
   onDrawingStateChange,
 }: TextAnnotBoxProps) {
@@ -61,6 +64,7 @@ export function TextAnnotBox({
   const latest = useRef(annot);
   latest.current = annot;
   const synced = useRef<Pick<TextAnnotation, 'text' | 'runs'>>(annot);
+  const [editingSource,setEditingSource] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const [active, setActive] = useState<SelectionStyle>(() => textStyle(annot));
   const [dragOffsetPx, setDragOffsetPx] = useState<{ dx: number; dy: number } | null>(null);
@@ -82,6 +86,7 @@ export function TextAnnotBox({
   const format = (patch: Partial<TextStyleConfig>, focus = true) => {
     const view = viewRef.current;
     if (!view) return;
+    onTextDefaults(patch);
     view.dispatch(applyFormat(view.state, textStyle(latest.current), patch));
     if (focus) view.focus();
   };
@@ -98,7 +103,7 @@ export function TextAnnotBox({
       if (tr.docChanged) {
         const patch = editorContent(state, fallback);
         synced.current = patch;
-        onUpdate(initial.id, patch);
+        onUpdate(initial.id, {...patch, markdown:undefined});
       }
     }, key => {
       const state = viewRef.current!.state;
@@ -240,6 +245,8 @@ export function TextAnnotBox({
     >
       {isSelected && (
         <>
+          {editingSource && <MarkdownDialog annot={annot} onClose={()=>setEditingSource(false)}
+            onApply={patch=>{onUpdate(annot.id,patch); setEditingSource(false);}}/>}
           <div
             ref={barRef}
             className="text-format-bar"
@@ -253,6 +260,8 @@ export function TextAnnotBox({
             <div className="text-annot-handle" title="Drag to move text" {...dragProps}>
               <GripVertical size={16} />
             </div>
+            {annot.markdown && <button type="button" className="fmt-btn" title="Edit Markdown"
+              onClick={()=>setEditingSource(true)}><CodeXml size={15}/></button>}
             <button
               type="button"
               className={`fmt-btn ${active.bold ? 'active' : ''}`}

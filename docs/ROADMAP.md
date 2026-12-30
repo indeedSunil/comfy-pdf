@@ -117,6 +117,23 @@
 - [x] Add a standalone PWA and offline startup for mobile and desktop. Keep autosave off by default, remember both choices and separate browser storage consent.
 - [x] Search PDF text with Ctrl/Cmd+F, highlight matches and navigate between pages.
 
+## Notebook and whiteboard editing
+- [x] Add customizable blank, lined, dotted and graph paper at launch and between PDF pages. Preserve annotations, search, chapters, undo and redo.
+- [x] Highlight in the side margins, choose a white background, and link editable notes to highlights.
+- [x] Add Markdown input with styled PDF output and decimal pen widths.
+- [x] Add an infinite whiteboard with adjustable background, pan, zoom, fit to drawing and PDF save/reopen.
+
+## Workspace and PDF tools
+- [x] Reorganize Home and the tab strip, keep annotation tools together and offer fullscreen Zen mode with tabs.
+- [x] Remember tool styles across tabs and restarts, support editable arrows and keep spoiler covers local to each tab.
+- [x] Add twelve local PDF tools including page management, image conversion, compression, numbering and watermarking.
+- [x] Export current work with optional visible margins as PDF or a selected PNG/JPEG page. Confirm and undo both clearing annotations and restoring the opening document.
+
+## ComfyPDF v0.6.0
+- [x] Prompt for the password when opening protected documents, support retry and cancel, and offer Remove password with permission checks.
+- [x] Organize menu actions by task and close open flyouts on outside clicks and taps.
+- [x] Prevent leftover whiteboard grids and shrinking views by separating the document and cover keys.
+
 ## Future Enhancements
 - [ ] Sidebar page thumbnails
 - [ ] Optional swap of rendering backend to `@embedpdf/pdfium` (Wasm) for 1:1 C++ PDFium parity

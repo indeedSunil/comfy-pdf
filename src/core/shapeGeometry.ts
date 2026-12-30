@@ -1,5 +1,5 @@
 import type { PdfPoint } from './coords';
-import type { ShapeAnnotation } from '../types/annotations';
+import { isLine, type ShapeAnnotation } from '../types/annotations';
 
 export type ShapeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'p1' | 'p2';
 
@@ -13,6 +13,15 @@ export interface ShapeBounds {
 export type ShapeGeometry = Pick<ShapeAnnotation, 'x1' | 'y1' | 'x2' | 'y2'>;
 
 const MIN_SIZE_PT = 4;
+
+/** Open arrowhead in the same coordinate space as its shaft. */
+export function arrowWings({x1,y1,x2,y2}: ShapeGeometry, strokeWidth: number): PdfPoint[] {
+  const length = Math.hypot(x2-x1, y2-y1);
+  if (!length) return [];
+  const scale = Math.min(length * .55, 7 + strokeWidth * 2.5) / length;
+  const dx = (x2-x1)*scale, dy = (y2-y1)*scale;
+  return [-.48,.48].map(side => ({x:x2-dx+side*dy, y:y2-dy-side*dx}));
+}
 
 export function getShapeBounds(shape: ShapeGeometry): ShapeBounds {
   return {
@@ -41,7 +50,10 @@ export function hitTestShape(
   point: PdfPoint,
   tolerancePt: number
 ): boolean {
-  if (shape.shapeKind === 'line') {
+  if (isLine(shape.shapeKind)) {
+    if (shape.shapeKind === 'arrow' && arrowWings(shape,shape.strokeWidth).some(p =>
+      distToSegment(point, p.x,p.y,shape.x2,shape.y2) <= tolerancePt + shape.strokeWidth/2
+    )) return true;
     return (
       distToSegment(point, shape.x1, shape.y1, shape.x2, shape.y2) <=
       tolerancePt + shape.strokeWidth / 2

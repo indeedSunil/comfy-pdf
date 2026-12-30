@@ -33,6 +33,7 @@ import {
   polygonToSvgPath,
 } from '../core/inkMath';
 import {
+  arrowWings,
   findShapeAtPoint,
   getShapeBounds,
   moveShape,
@@ -43,7 +44,7 @@ import {
   type ShapeHandleId,
 } from '../core/shapeGeometry';
 import { AreaHighlighter } from './AreaHighlighter';
-import type { PdfQuad } from '../types/annotations';
+import { isLine, type PdfQuad } from '../types/annotations';
 import { bindTextLayerSelectionGuard } from '../core/textSelectionGuard';
 import type {
   Annotation,
@@ -130,7 +131,7 @@ function constrainShapeEndpoint(
   if (!shiftKey) return rawEnd;
   const dx = rawEnd.x - start.x;
   const dy = rawEnd.y - start.y;
-  if (kind === 'line') {
+  if (isLine(kind)) {
     const len = Math.hypot(dx, dy);
     if (len < 1e-3) return rawEnd;
     const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
@@ -147,10 +148,14 @@ function constrainShapeEndpoint(
 }
 
 interface PdfPageViewProps {
+  protectedPdf?: boolean;
   findQuery: string;
   activeMatch: FindMatch | null;
   onRevealMatch: (match: FindMatch, mark: HTMLElement) => void;
   pdfDoc: PDFDocumentProxy;
+  sourceNumber?: number;
+  paperBackground?: CSSProperties;
+  whiteMargins?: boolean;
   pageNumber: number;
   widthPt: number;
   heightPt: number;
@@ -183,6 +188,7 @@ interface PdfPageViewProps {
   onUpdateImage: (id: string, patch: Partial<ImageAnnotation>) => void;
   onDeleteImage: (id: string) => void;
   onAddText: (annot: TextAnnotation) => void;
+  onTextDefaults: (patch: Partial<TextStyleConfig>) => void;
   onUpdateText: (id: string, patch: Partial<TextAnnotation>) => void;
   onDeleteText: (id: string) => void;
   onOpenNote: (id: string | null) => void;
@@ -209,10 +215,14 @@ interface PdfPageViewProps {
 }
 
 export const PdfPageView = memo(function PdfPageView({
+  protectedPdf,
   findQuery,
   activeMatch,
   onRevealMatch,
   pdfDoc,
+  sourceNumber,
+  paperBackground,
+  whiteMargins,
   pageNumber,
   widthPt,
   heightPt,
@@ -243,6 +253,7 @@ export const PdfPageView = memo(function PdfPageView({
   onDeleteImage,
   onAddText,
   onUpdateText,
+  onTextDefaults,
   onDeleteText,
   onOpenNote,
   onAddNote,
@@ -460,6 +471,7 @@ export const PdfPageView = memo(function PdfPageView({
       return;
     }
 
+    if (paperBackground) return;
     const mountedCanvas = canvasRef.current;
     let cancelled = false;
     let renderTask: RenderTask | null = null;
@@ -468,7 +480,7 @@ export const PdfPageView = memo(function PdfPageView({
     let unbindSelectionGuard: (() => void) | null = null;
 
     async function renderPageAndText() {
-      const page = await pdfDoc.getPage(pageNumber);
+      const page = await pdfDoc.getPage(sourceNumber ?? pageNumber);
       if (cancelled) {
         try {
           page.cleanup();
@@ -510,7 +522,7 @@ export const PdfPageView = memo(function PdfPageView({
         canvasContext: offCtx,
         viewport: textViewport,
         transform: safeDpr !== 1 ? [safeDpr, 0, 0, safeDpr, 0, 0] : undefined,
-        annotationMode: AnnotationMode.DISABLE,
+        annotationMode: protectedPdf ? AnnotationMode.ENABLE : AnnotationMode.DISABLE,
       });
 
       try {
@@ -612,7 +624,7 @@ export const PdfPageView = memo(function PdfPageView({
         mountedCanvas.height = 0;
       }
     };
-  }, [pdfDoc, pageNumber, widthPt, heightPt, zoom, isVisible]);
+  }, [pdfDoc, protectedPdf, pageNumber, sourceNumber, !!paperBackground, widthPt, heightPt, zoom, isVisible]);
 
   const clearLiveCanvas = () => {
     const live = liveCanvasRef.current;
@@ -651,7 +663,7 @@ export const PdfPageView = memo(function PdfPageView({
     const w = Math.abs(p2.x - p1.x);
     const h = Math.abs(p2.y - p1.y);
 
-    const hasStroke = shapeStyle.strokeWidth > 0 || shapeStyle.kind === 'line';
+    const hasStroke = shapeStyle.strokeWidth > 0 || isLine(shapeStyle.kind);
     ctx.save();
     ctx.strokeStyle = shapeStyle.color;
     ctx.lineWidth = Math.max(1, shapeStyle.strokeWidth * zoom);
@@ -659,10 +671,17 @@ export const PdfPageView = memo(function PdfPageView({
     ctx.lineJoin = 'round';
     const hasFill = shapeStyle.fillColor !== 'transparent';
 
-    if (shapeStyle.kind === 'line') {
+    if (isLine(shapeStyle.kind)) {
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
+      if (shapeStyle.kind === 'arrow') {
+        for (const wing of arrowWings({x1:startPdf.x,y1:startPdf.y,x2:endPdf.x,y2:endPdf.y},shapeStyle.strokeWidth)) {
+          const p = pdfToScreen(wing.x, wing.y, heightPt, zoom);
+          ctx.moveTo(p2.x,p2.y);
+          ctx.lineTo(p.x,p.y);
+        }
+      }
       ctx.stroke();
     } else if (shapeStyle.kind === 'rect') {
       if (hasFill) {
@@ -1051,7 +1070,7 @@ export const PdfPageView = memo(function PdfPageView({
       onOpenNote(null);
     }
 
-    if (toolMode === 'text') {
+    if (toolMode === 'text' || toolMode === 'markdown') {
       if (selectedTextId) {
         onSelectText(null);
         return;
@@ -1082,7 +1101,7 @@ export const PdfPageView = memo(function PdfPageView({
         underline: textStyle.underline,
         createdByApp: true,
       });
-      onSelectText(id);
+      if (toolMode !== 'markdown') onSelectText(id);
       return;
     }
 
@@ -1124,7 +1143,7 @@ export const PdfPageView = memo(function PdfPageView({
       onDoubleClick={handlePageDoubleClick}
     >
       <div
-        className={`pdf-margin-surface ${showMarginGuides ? 'guides-visible' : ''}`}
+        className={`pdf-margin-surface ${whiteMargins ? "white-wings" : ""} ${showMarginGuides ? 'guides-visible' : ''}`}
         style={{
           left: `${-marginPx}px`,
           width: `${totalCanvasWidth}px`,
@@ -1141,15 +1160,16 @@ export const PdfPageView = memo(function PdfPageView({
         />
       </div>
 
-      <div className="pdf-page-sheet">
-        {isVisible && <canvas ref={canvasRef} className="pdf-page-canvas" />}
+      <div className="pdf-page-sheet" style={paperBackground}>
+        {isVisible && !paperBackground && <canvas ref={canvasRef} className="pdf-page-canvas" />}
 
         {isVisible && (
           <svg
             className="pdf-highlight-layer"
-            width={cssWidth}
+            style={{ left: -marginPx }}
+            width={totalCanvasWidth}
             height={cssHeight}
-            viewBox={`0 0 ${cssWidth} ${cssHeight}`}
+            viewBox={`${-marginPx} 0 ${totalCanvasWidth} ${cssHeight}`}
             aria-hidden="true"
           >
             {highlights.map((h) => {
@@ -1157,8 +1177,8 @@ export const PdfPageView = memo(function PdfPageView({
               return h.quads.map((quad, idx) => {
                 const rect = pdfQuadToScreenRect(quad, heightPt, zoom);
                 return (
+                  <g key={`${h.id}-${idx}`}>
                   <rect
-                    key={`${h.id}-${idx}`}
                     x={rect.x}
                     y={rect.y}
                     width={rect.width}
@@ -1170,6 +1190,9 @@ export const PdfPageView = memo(function PdfPageView({
                     stroke={isSelected ? 'var(--handle-ink)' : undefined}
                     strokeWidth={isSelected ? 1.5 : 0}
                   />
+                  {h.comment && idx === 0 && <path transform={`translate(${rect.x + rect.width - 10} ${rect.y - 3})`}
+                    d="M0 0h11v8H6l-4 3V8H0z" fill="#333" stroke="#fff" strokeWidth="1" />}
+                  </g>
                 );
               });
             })}
@@ -1182,6 +1205,7 @@ export const PdfPageView = memo(function PdfPageView({
 
         {isVisible && toolMode === 'highlight' && (
           <AreaHighlighter
+            marginPt={marginPt}
             pageIndex={pageNumber - 1}
             widthPt={widthPt}
             heightPt={heightPt}
@@ -1191,7 +1215,7 @@ export const PdfPageView = memo(function PdfPageView({
           />
         )}
 
-        {isVisible && (
+        {isVisible && !paperBackground && (
           <div
             ref={textLayerRef}
             className="textLayer"
@@ -1200,7 +1224,7 @@ export const PdfPageView = memo(function PdfPageView({
           />
         )}
 
-        {(!isVisible || !hasRenderedOnce) && (
+        {(!isVisible || (!paperBackground && !hasRenderedOnce)) && (
           <div className="pdf-page-placeholder">Page {pageNumber}</div>
         )}
       </div>
@@ -1252,10 +1276,13 @@ export const PdfPageView = memo(function PdfPageView({
             const sw = shape.strokeWidth > 0 ? Math.max(1, shape.strokeWidth * zoom) : 0;
             const hasFill = Boolean(shape.fillColor && shape.fillColor !== 'transparent');
 
-            const line = shape.shapeKind === 'line';
-            const Element = line ? 'line' : shape.shapeKind === 'rect' ? 'rect' : 'ellipse';
+            const line = isLine(shape.shapeKind);
+            const wings = shape.shapeKind === 'arrow'
+              ? arrowWings(shape, shape.strokeWidth).map(pt => pdfToScreen(pt.x,pt.y,heightPt,zoom))
+              : [];
+            const Element = line ? 'path' : shape.shapeKind === 'rect' ? 'rect' : 'ellipse';
             const geometry = line
-              ? { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }
+              ? { d: `M${p1.x} ${p1.y}L${p2.x} ${p2.y}` + wings.map(p => `M${p.x} ${p.y}L${p2.x} ${p2.y}`).join('') }
               : shape.shapeKind === 'rect'
                 ? { x: minX, y: minY, width: w, height: h }
                 : {
@@ -1342,7 +1369,7 @@ export const PdfPageView = memo(function PdfPageView({
           { id: 'p1', x: p1.x, y: p1.y },
           { id: 'p2', x: p2.x, y: p2.y },
         ];
-        const handles = shape.shapeKind === 'line' ? lineHandles : boxHandles;
+        const handles = isLine(shape.shapeKind) ? lineHandles : boxHandles;
         return (
           <svg
             className="pdf-shape-edit-layer"
@@ -1355,7 +1382,7 @@ export const PdfPageView = memo(function PdfPageView({
             height={cssHeight}
             viewBox={`${-marginPx} 0 ${totalCanvasWidth} ${cssHeight}`}
           >
-            {shape.shapeKind === 'line' ? (
+            {isLine(shape.shapeKind) ? (
               <line
                 x1={p1.x}
                 y1={p1.y}
@@ -1422,11 +1449,12 @@ export const PdfPageView = memo(function PdfPageView({
               pageWidthPt={widthPt}
               marginPt={marginPt}
               zoom={zoom}
-              theme={theme}
+              theme={whiteMargins ? 'light' : theme}
               isSelected={t.id === selectedTextId}
               interactive={toolMode === 'select' || toolMode === 'text'}
               onSelect={(id) => onSelectText(id)}
               onDeselect={() => onSelectText(null)}
+              onTextDefaults={onTextDefaults}
               onUpdate={onUpdateText}
               onDelete={onDeleteText}
               onDrawingStateChange={onDrawingStateChange}

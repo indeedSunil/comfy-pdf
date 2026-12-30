@@ -4,28 +4,14 @@ import {
   DEFAULT_COVER_HEIGHT,
   DEFAULT_COVER_WIDTH,
   MIN_COVER_SIZE,
-  SPOILER_STORAGE_KEY,
   createDefaultCover,
-  loadSpoilerCovers,
   moveCoverBy,
   resizeCoverByDelta,
   resizeCoverFromEdge,
-  saveSpoilerCovers,
+  toggleCovers,
 } from '../src/core/spoilerCovers';
 
-class MemoryStorage {
-  private map = new Map<string, string>();
-
-  getItem(key: string): string | null {
-    return this.map.get(key) ?? null;
-  }
-
-  setItem(key: string, value: string): void {
-    this.map.set(key, value);
-  }
-}
-
-describe('spoilerCovers core logic & persistence', () => {
+describe('spoilerCovers tab-local state', () => {
   it('creates centered default and full-width curtain covers with #303030 opaque defaults', () => {
     const regular = createDefaultCover(1200, 800, { id: 'c1' });
     expect(regular.color).toBe(DEFAULT_COVER_COLOR);
@@ -75,22 +61,13 @@ describe('spoilerCovers core logic & persistence', () => {
     expect(resizeCoverFromEdge(locked, 'se', 80, 80, bounds)).toEqual(locked);
   });
 
-  it('round-trips covers in storage and handles malformed JSON gracefully', () => {
-    const store = new MemoryStorage();
-    const cover = {
-      ...createDefaultCover(1200, 800, { id: 'saved-1' }),
-      color: '#1E293B',
-      opacity: 0.75,
-      locked: true,
-      clickThrough: true,
-    };
-
-    saveSpoilerCovers([cover], true, store);
-    const loaded = loadSpoilerCovers(store);
-    expect(loaded.globalHidden).toBe(true);
-    expect(loaded.covers).toEqual([cover]);
-
-    store.setItem(SPOILER_STORAGE_KEY, '{not-valid-json');
-    expect(loadSpoilerCovers(store)).toEqual({ covers: [], globalHidden: false });
+  it('hides a mixed selection in one click without changing another tab', () => {
+    const first = createDefaultCover(800, 600, { id: 'one' });
+    const second = { ...first, id: 'two', hidden: true };
+    const otherTab = [createDefaultCover(800, 600, { id: 'other' })];
+    const hidden = toggleCovers([first, second]);
+    expect(hidden.every(cover => cover.hidden)).toBe(true);
+    expect(toggleCovers(hidden).every(cover => !cover.hidden)).toBe(true);
+    expect(otherTab[0].hidden).toBe(false);
   });
 });

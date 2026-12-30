@@ -1,4 +1,5 @@
 import {
+  isLine,
   HIGHLIGHT_COLORS,
   INK_COLORS,
   NOTE_COLORS,
@@ -42,6 +43,7 @@ export interface UserPreferences {
 }
 
 export interface DocumentSettings {
+  whiteMargins: boolean;
   zoom?: number;
   currentPage?: number;
   scrollLeft?: number;
@@ -70,7 +72,7 @@ const VALID_TOOLS = new Set<ToolMode>([
   'note',
   'eraser',
 ]);
-const VALID_SHAPES = new Set<ShapeKind>(['rect', 'circle', 'line']);
+const VALID_SHAPES = new Set<ShapeKind>(['rect', 'circle', 'line', 'arrow']);
 
 function isHexColor(val: unknown): val is string {
   return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val);
@@ -79,6 +81,7 @@ function isHexColor(val: unknown): val is string {
 export function getDefaultDocumentSettings(): DocumentSettings {
   return {
     sideMarginsExpanded: false,
+    whiteMargins: false,
     sidebarOpen: false,
     sidebarTab: 'chapters',
     highlightColor: HIGHLIGHT_COLORS[0].hex,
@@ -103,6 +106,46 @@ export function getDefaultDocumentSettings(): DocumentSettings {
     noteColor: NOTE_COLORS[0].hex,
     noteFont: { ...DEFAULT_NOTE_FONT },
   };
+}
+
+const STYLE_KEY = 'comfypdf.annotationDefaults.v1';
+const styleKeys = [
+  'inkColor',
+  'inkWidth',
+  'highlightColor',
+  'eraserMode',
+  'eraserSize',
+  'textStyle',
+  'shapeStyle',
+  'noteFont',
+  'noteColor',
+] as const;
+
+export type ToolDefaults = Pick<DocumentSettings, (typeof styleKeys)[number]>;
+
+export function toolDefaults(settings: DocumentSettings): ToolDefaults {
+  return Object.fromEntries(styleKeys.map((key) => [key, settings[key]])) as ToolDefaults;
+}
+
+export function loadToolDefaults(): ToolDefaults | null {
+  try {
+    const raw = window.localStorage.getItem(STYLE_KEY);
+    if (raw) return toolDefaults(sanitizeDocumentFields(JSON.parse(raw), getDefaultDocumentSettings()));
+  } catch {
+    /* Disabled storage or malformed data. */
+  }
+  return null;
+}
+
+export function rememberToolDefaults(settings: DocumentSettings, previous: DocumentSettings) {
+  if (!styleKeys.some((key) => settings[key] !== previous[key])) return null;
+  const styles = toolDefaults(settings);
+  try {
+    window.localStorage.setItem(STYLE_KEY, JSON.stringify(styles));
+  } catch {
+    /* Keep session defaults. */
+  }
+  return styles;
 }
 
 export function getDocumentSettingsKey(filePath: string | null, fileName: string): string {
@@ -177,10 +220,10 @@ function sanitizeDocumentFields(
     kind: shapeKind,
     color: shapeColor,
     fillColor:
-      shapeStrokeWidth === 0 && shapeKind !== 'line' && shapeFill === 'transparent'
+      shapeStrokeWidth === 0 && !isLine(shapeKind) && shapeFill === 'transparent'
         ? shapeColor
         : shapeFill,
-    strokeWidth: shapeKind === 'line' && shapeStrokeWidth === 0 ? 2.5 : shapeStrokeWidth,
+    strokeWidth: isLine(shapeKind) && shapeStrokeWidth === 0 ? 2.5 : shapeStrokeWidth,
   };
 
   const rawNote = parsed.noteFont && typeof parsed.noteFont === 'object'
@@ -203,6 +246,7 @@ function sanitizeDocumentFields(
 
   const result: DocumentSettings = {
     sideMarginsExpanded,
+    whiteMargins: parsed.whiteMargins === true,
     sidebarOpen,
     sidebarTab,
     highlightColor,
@@ -304,6 +348,7 @@ export function loadPreferences(storage?: Pick<Storage, 'getItem'> | null): User
       : defaults.toolMode;
 
     const doc = sanitizeDocumentFields(parsed, {
+      whiteMargins: false,
       highlightColor: defaults.highlightColor,
       inkColor: defaults.inkColor,
       inkWidth: defaults.inkWidth,

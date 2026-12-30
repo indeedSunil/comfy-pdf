@@ -15,12 +15,12 @@ const steps = [
   {
     target: 'navigation',
     title: 'Find your page',
-    description: 'Enter a page number to jump there. Use the zoom controls or fit the page to the window width.',
+    description: 'Use the page and zoom controls beside the tabs. On small screens, open the ComfyPDF menu to find them.',
   },
   {
     target: 'highlight',
     title: 'Highlight a passage',
-    description: 'Choose Highlight and select a passage. The highlight follows the words. Use the arrow beside the highlighter to pick a color.',
+    description: 'Choose Highlight and select a passage. Choose Select and tap a highlight to add a note. Use the arrow beside the highlighter to pick a color.',
   },
   {
     target: 'text',
@@ -40,7 +40,7 @@ const steps = [
   {
     target: 'options',
     title: 'Check how edits are saved',
-    description: 'Autosave starts off. Use Save or Save As to keep your edits. Open More to enable autosave for writable files or move the dock.',
+    description: 'Autosave starts off. Use Save or Save As to keep your edits. In the ComfyPDF menu, choose Saving & storage for autosave or View & layout to move the dock.',
   },
 ];
 

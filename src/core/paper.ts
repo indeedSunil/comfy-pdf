@@ -1,0 +1,100 @@
+import type { CSSProperties } from 'react';
+import type { PageSizePt } from './pdfLoader';
+
+export const patterns = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
+export type Pattern = keyof typeof patterns;
+export interface Paper {
+  pattern: Pattern;
+  gap: number;
+  density: number;
+  opacity: number;
+}
+export const defaultPaper: Paper = { pattern: 'blank', gap: 24, density: 1, opacity: 35 };
+export const boardSubject = 'ComfyPDF Whiteboard v1 ';
+export function readBoard(subject: unknown): Paper | undefined {
+  if (typeof subject !== 'string' || !subject.startsWith(boardSubject)) return;
+  try {
+    const { pattern, gap, density, opacity } = JSON.parse(subject.slice(boardSubject.length));
+    if (
+      typeof pattern === 'string' &&
+      Object.hasOwn(patterns, pattern) &&
+      Number.isInteger(gap) &&
+      gap >= 12 &&
+      gap <= 60 &&
+      [1, 2, 3].includes(density) &&
+      Number.isInteger(opacity) &&
+      opacity >= 5 &&
+      opacity <= 100
+    )
+      return { pattern: pattern as Pattern, gap, density, opacity };
+  } catch {
+    /* Ordinary document with unrelated metadata */
+  }
+}
+
+export interface InsertedPage {
+  index: number;
+  matchIndex?: number;
+  sheetId?: string;
+  widthPt: number;
+  heightPt: number;
+  paper: Paper;
+}
+export interface PaperChanges {
+  expandMargins?: boolean;
+  compact?: boolean;
+  inserted?: InsertedPage[];
+  board?: Paper;
+}
+/** Original PDF.js page numbers to current one-based document positions. */
+export function pagePositions(sizes: PageSizePt[]) {
+  const positions = new Map<number, number>();
+  for (const page of sizes) {
+    if (!page.paper) positions.set(page.sourceNumber ?? page.pageNumber, page.pageNumber);
+  }
+  return positions;
+}
+
+export function insertedPages(sizes: PageSizePt[]): InsertedPage[] {
+  return sizes.flatMap(({ widthPt, heightPt, paper, sheetId }, index) =>
+    paper ? [{ index, widthPt, heightPt, paper, sheetId }] : []
+  );
+}
+
+export function insertSheet(sizes: PageSizePt[], page: InsertedPage): PageSizePt[] {
+  const result = sizes.slice();
+  result.splice(page.index, 0, {
+    pageNumber: 0,
+    sheetId: crypto.randomUUID(),
+    widthPt: page.widthPt,
+    heightPt: page.heightPt,
+    paper: page.paper,
+  });
+  return result.map((item, i) => ({
+    ...item,
+    sourceNumber: item.paper ? undefined : (item.sourceNumber ?? item.pageNumber),
+    pageNumber: i + 1,
+  }));
+}
+
+export function paperStyle(paper: Paper, zoom: number, x = 0, y = 0): CSSProperties {
+  const { pattern, gap, density, opacity } = paper;
+  const step = (gap * zoom) / density;
+  const color = 'rgb(95 124 156 / ' + opacity + '%)';
+  const line = color + ' ' + Math.max(0.6, 0.7 * zoom) + 'px, transparent 0';
+  const horizontal = 'linear-gradient(' + line + ')';
+  const vertical = 'linear-gradient(90deg, ' + line + ')';
+  return {
+    backgroundColor: '#fff',
+    backgroundImage:
+      pattern === 'blank'
+        ? 'none'
+        : pattern === 'grid'
+          ? horizontal + ',' + vertical
+          : pattern === 'lined'
+            ? horizontal
+            : 'radial-gradient(' + color + ' ' + Math.max(0.65, zoom) + 'px, transparent 0)',
+    backgroundSize: step + 'px ' + step + 'px',
+    backgroundPosition: (x % step) + 'px ' + (y % step) + 'px',
+  };
+}
