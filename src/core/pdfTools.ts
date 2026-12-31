@@ -4,11 +4,13 @@ import {
   PDFHexString,
   PDFName,
   PDFRawStream,
+  PDFString,
   StandardFonts,
   decodePDFRawStream,
   degrees,
   rgb,
 } from 'pdf-lib';
+import { recordSheets } from './pdfPaper';
 import type { Annotation } from '../types/annotations';
 import type { PreparedImage } from './imageUtils';
 import { base64ToBytes } from './base64';
@@ -105,6 +107,8 @@ async function assemble(groups: { doc: PDFDocument; indices: number[] }[]) {
       byIndex.delete(index);
       const pageIndex = out.getPageCount();
       out.addPage(page);
+      if (page.node.has(PDFName.of('EFSheetID')))
+        page.node.set(PDFName.of('EFSheetID'), PDFString.of(crypto.randomUUID()));
       const annots = page.node.Annots();
       for (let i = 0; annots && i < annots.size(); i++) {
         const entry = annots.lookup(i);
@@ -132,6 +136,7 @@ async function assemble(groups: { doc: PDFDocument; indices: number[] }[]) {
     );
     out.catalog.set(PDFName.of('EFMarginData'), out.context.register(stream));
   }
+  recordSheets(out);
   return out.save({ useObjectStreams: false });
 }
 
@@ -187,6 +192,9 @@ export async function runPdfTool(
         ? Math.min(72, (Math.min(width, height) * 0.78) / font.widthOfTextAtSize(value, 1))
         : 12;
       const length = font.widthOfTextAtSize(value, size);
+      // Numbered and watermarked sheets now contain ordinary PDF content.
+      page.node.delete(PDFName.of('EFSheetID'));
+      page.node.delete(PDFName.of('EFSheetPaper'));
       page.drawText(value, {
         font,
         size,
@@ -197,6 +205,7 @@ export async function runPdfTool(
         rotate: degrees(watermark ? 30 : 0),
       });
     }
+    recordSheets(doc);
     return [output(op, await doc.save({ useObjectStreams: false }))];
   }
   const plan = pagePlan(op, options.pages, count);

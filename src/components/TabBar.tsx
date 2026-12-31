@@ -17,7 +17,7 @@ import {
 import type { PdfTabState } from '../types/tabs';
 
 export interface TabBarProps {
-  secondaryId?: string | null;
+  pairedTabs?: [string, string] | null;
   onPair?: (id: string) => void;
   brand: ReactNode;
   actions: ReactNode;
@@ -36,7 +36,7 @@ interface WindowMenuPos {
 export function TabBar({
   brand,
   actions,
-  secondaryId,
+  pairedTabs,
   onPair,
   tabs,
   activeTabId,
@@ -164,6 +164,13 @@ export function TabBar({
     });
   };
 
+  const paired: string[] = pairedTabs ?? [];
+  const pairStart = tabs.find(tab => paired.includes(tab.tabId));
+  const displayTabs = pairedTabs ? tabs.flatMap(tab => {
+    if (!paired.includes(tab.tabId)) return [tab];
+    if (tab !== pairStart) return [];
+    return paired.flatMap(id => tabs.filter(item => item.tabId === id));
+  }) : tabs;
   return (
     <nav
       className="tab-bar"
@@ -182,7 +189,7 @@ export function TabBar({
               setContext(null);
             }}
           >
-            {secondaryId === context.id ? 'Leave split view' : 'Open in split view'}
+            {paired.includes(context.id) ? 'Leave split view' : 'Open in split view'}
           </button>
           <button
             onClick={() => {
@@ -218,12 +225,13 @@ export function TabBar({
         role="tablist"
         data-tauri-drag-region={showDesktopChrome ? true : undefined}
       >
-        {tabs.map((tab) => {
+        {displayTabs.map((tab) => {
           const isActive = tab.tabId === activeTabId;
           return (
             <div
               key={tab.tabId}
-              data-paired={tab.tabId === secondaryId || Boolean(secondaryId && isActive)}
+              data-side={paired.includes(tab.tabId) ? paired.indexOf(tab.tabId) === 0 ? 'left' : 'right' : undefined}
+              data-paired={paired.includes(tab.tabId)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();

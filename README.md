@@ -30,9 +30,13 @@ Enter the current password. Some documents require the owner password to allow c
 
 ### Workspace navigation
 
-Choose **ComfyPDF → Home** to return to the start screen with your tabs open. The tab bar includes Find (Ctrl/Cmd+F) and an **Enable autosave** or **Disable autosave** button for writable files. With two documents open, open a tab’s menu and select **Open in split view**. Paired tabs have a blue underline. Drag the divider to resize the panes and click a reference page to focus its document for editing. Use the arrows beside an overflowing tab strip to cycle through tabs. F11 toggles Zen mode.
+Choose **ComfyPDF → Home** to return to the start screen with your tabs open. The tab bar includes Find (Ctrl/Cmd+F) and an **Enable autosave** or **Disable autosave** button for writable files. With two documents open, right-click a tab and choose **Open in split view**. The top bar groups the paired tabs in pane order. Click either tab or its pane to focus it for editing. Drag the divider to resize the panes while keeping each document’s zoom and whiteboard position. Select either paired tab to return to the split after visiting another document. Use the arrows beside an overflowing tab strip to cycle through tabs. F11 toggles Zen mode.
 
-Click the existing gap beneath a PDF page to type a single-line note. Gap notes save inside the PDF for reopening in ComfyPDF. Other viewers display the original page dimensions. Choose **ComfyPDF → Paper color & texture** to customize the current page or board.
+Click the existing gap beneath a PDF page to type a single-line note. Gap notes save inside the PDF for reopening in ComfyPDF. Other viewers display the original page dimensions. Choose **ComfyPDF → Paper color & texture** on a generated notebook page or whiteboard to change its paper color or pattern.
+
+<p align="center">
+  <a href="docs/screenshots/split-workspace.png"><img src="docs/screenshots/split-workspace.png" alt="Dark split workspace with paired tabs, an alpine field journal on the left, and its pages on a whiteboard on the right" width="960" /></a>
+</p>
 
 Home and **ComfyPDF → PDF tools** initially show Merge, Split, Add pages and Remove pages. Choose **See 8 more tools** for the rest. Page operations let you select numbered previews or type ranges. PDF tools are available from Home and the ComfyPDF menu.
 
@@ -51,7 +55,13 @@ Installed desktop builds check GitHub for newer releases and offer a download li
 
 - Choose **New PDF** on the welcome screen or from **+**. Start with blank, lined, grid or dotted paper. Choose A4, Letter or A5 and adjust orientation, spacing, density and opacity.
 - Choose **Insert page** beside the page number or in **ComfyPDF**. Insert before or after any page and match its size or choose a new size. Undo and redo also work for page insertion.
-- Choose **Whiteboard** on the welcome screen or **+ → Infinite whiteboard**. Pan with the hand or by dragging empty space in Select mode. Use the wheel to pan, Ctrl/Cmd + wheel to zoom, and **Fit drawing** to return to your work. Use the grid icon to change the background. Saving creates a single PDF page sized to the drawing. Reopen it in ComfyPDF to continue on the infinite canvas.
+- Choose **Whiteboard** on the welcome screen or **+ → Infinite whiteboard**. Pan with the hand or by dragging empty space in Select mode. Use the wheel to pan, Ctrl/Cmd + wheel to zoom, and **Fit drawing** to return to your work. Use the grid icon to change the background, which extends behind the floating dock. Saving creates a single PDF page sized to the drawing. Reopen it in ComfyPDF to continue on the infinite canvas.
+
+- Choose **Import PDF pages** on the whiteboard. Enter a range such as `1, 3-5` or select all pages. Each page is placed on the canvas as a movable, resizable JPEG image and is saved with the board. Import reads the file in chunks and renders one page at a time. Smaller selections retain more detail, and each batch can contain up to 24 MiB of page images.
+
+<p align="center">
+  <a href="docs/screenshots/whiteboard-import.png"><img src="docs/screenshots/whiteboard-import.png" alt="Two imported field journal pages on a dotted whiteboard, with resize handles on one page and the annotation dock floating above" width="960" /></a>
+</p>
 
 ### Reading & Performance
 - **Start tour** — Choose **Start tour** on the welcome screen to explore the sample PDF. Replay the tour from **ComfyPDF → Help & feedback → Start tour**.
@@ -62,7 +72,7 @@ Installed desktop builds check GitHub for newer releases and offer a download li
 - **Smooth centered zooming** — GPU-composited `Ctrl + Wheel` / pinch zoom anchored at the horizontal center (no rightward drift or 1-frame snap), preset zoom dropdown, and a toggling Fit-Width button.
 - **Large-PDF speed & crisp text** — O(log N) windowed DOM page virtualization, isolated per-tab PDF.js workers, deferred text-layer creation while scrolling, off-thread `pdf-lib` Web Worker serialization, raw binary Tauri IPC, 2× minimum supersampled rasterization (crisp even below 150% zoom), and vector glyph fallback on WebKit2GTK to eliminate missing-glyph boxes.
 - **Dark & Light modes** — Choose **ComfyPDF → View & layout → Appearance → Dark** or **Light** to change the toolbar, sidebar, menus and dialogs.
-- **Flexible toolbar layout** — Move the floating toolbar between **Top Bar** and **Bottom Dock** under **ComfyPDF → View & layout**. Responsive wrapping keeps controls usable on narrow and half-screen windows.
+- **Flexible toolbar layout** — Drag the grip on the left of the annotation dock to move it. Use the arrow keys while the grip has focus. Double-click the grip or press Home to reset it to its configured **Top Bar** or **Bottom Dock** position under **ComfyPDF → View & layout**.
 
 ### Annotations & Borderless Side Margins
 - **Highlighter (`H`)** — Select text to snap to words, or drag across a scan or image to mark an area without OCR. Drag horizontally for one line or diagonally for a larger rectangle. Use Select to click a highlight and choose **Add note**. A small speech bubble marks a linked note. On-page highlights save as standard PDF annotations.

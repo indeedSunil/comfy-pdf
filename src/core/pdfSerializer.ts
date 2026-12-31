@@ -35,7 +35,7 @@ import { arrowWings } from './shapeGeometry';
 import { SIDE_MARGIN_PT, isLine, FONT_LABELS, isFontFamily, isFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE } from '../types/annotations';
 import { readTextRuns, textRuns } from './textRuns';
 import { boardBounds, translate } from './board';
-import { drawPaper, resizeBoard } from './pdfPaper';
+import { drawPaper, resizeBoard, recordSheets, setSheetPaper } from './pdfPaper';
 import type { PaperChanges } from './paper';
 import { normalizeFontNames } from './pdfFontNames';
 import { isMarginAnnotation } from './annotationData';
@@ -1044,18 +1044,21 @@ export async function writeAnnotationsToPdf(
   const sourceIndices = new Map<PDFRef, number>();
   if (changes.inserted?.length) {
     const sheetKey = PDFName.of('EFSheetID');
-    const existing = new Set<string>();
+    const existing = new Map<string, typeof pages[number]>();
     pdfDoc.getPages().forEach((page, i) => {
       sourceIndices.set(page.ref, i);
       const id = readTextValue(page.node.get(sheetKey));
-      if (id) existing.add(id);
+      if (id) existing.set(id, page);
     });
-    for (const { index, widthPt, heightPt, paper, sheetId } of changes.inserted) {
-      if (sheetId && existing.has(sheetId)) continue;
-      const page = pdfDoc.insertPage(index, [widthPt, heightPt]);
-      if (sheetId) page.node.set(sheetKey, PDFString.of(sheetId));
-      drawPaper(pdfDoc, page, paper);
+    for (const { index, widthPt, heightPt, paper, sheetId, sourceNumber } of changes.inserted) {
+      const saved = sheetId && existing.get(sheetId);
+      if (sourceNumber != null && !saved)
+        throw Error('The generated sheet no longer matches the original PDF.');
+      const page = saved || pdfDoc.insertPage(index, [widthPt, heightPt]);
+      if (saved && readTextValue(page.node.get(PDFName.of('EFSheetPaper'))) === JSON.stringify(paper)) continue;
+      setSheetPaper(pdfDoc, page, sheetId ?? crypto.randomUUID(), paper);
     }
+    recordSheets(pdfDoc);
   }
   for(const {index,paper} of changes.backgrounds??[]) drawPaper(pdfDoc,pdfDoc.getPage(index),paper,true);
   if (changes.board) {
@@ -1372,7 +1375,10 @@ export async function writeAnnotationsToPdf(
           }
         );
         const apRef = pdfDoc.context.register(apStream);
-        const imgDataRef = pdfDoc.context.register(pdfDoc.context.stream(rawBytes));
+        // PDF embeds the original JPEG bytes directly in the DCT image stream.
+        const imgDataRef = annot.mimeType === 'image/jpeg'
+          ? embeddedImg.ref
+          : pdfDoc.context.register(pdfDoc.context.stream(rawBytes));
 
         const stampDict = pdfDoc.context.obj({
           Type: 'Annot',

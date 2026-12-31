@@ -3664,13 +3664,10 @@ a.menu-action-item { text-decoration: none; }
 .pdf-find {position:absolute;top:48px;right:8px;margin:0;z-index:50;box-shadow:var(--popup-shadow)}
 .more-tools {margin-top:10px;justify-self:start}
 .page-picker {display:flex;flex-wrap:wrap;gap:5px;max-height:160px;overflow:auto}
-.page-picker button,.reference-pane button,.reference-pane select,.update-notice button {background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:5px;padding:4px 8px}
+.page-picker button,.update-notice button {background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:5px;padding:4px 8px}
 .page-picker button[aria-pressed=true]{background:var(--action);color:var(--action-text)}
-.reference-pane {width:50%;min-width:0;overflow:auto;border-left:1px solid var(--border-subtle);background:var(--bg-canvas)}
-.reference-pane header,.update-notice {display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px;background:var(--bg-surface)}
-.reference-pane header {position:sticky;top:0}
-.reference-pane select {flex:1;min-width:60px;max-width:100%}
-.reference-pane canvas {display:block;width:100%;height:auto}
+.update-notice {display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px;background:var(--bg-surface)}
+
 .gap-note {position:absolute;top:100%;right:2px;line-height:1;height:16px;font-size:10px;background:var(--bg-surface);color:var(--text-primary);border:0;border-radius:4px;z-index:4;cursor:pointer}
 @media(max-width:640px){.gap-note{height:20px;transform:translateY(-50%)}.tab-bar .workspace-actions{gap:0}.tab-bar .workspace-actions .find-top{margin-left:0}}
 .editor-dialog .page-choices{padding:0;display:grid;gap:6px}
@@ -3683,10 +3680,32 @@ a.menu-action-item { text-decoration: none; }
 .tab-context{position:fixed;z-index:100;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:8px;padding:5px;display:grid;box-shadow:var(--popup-shadow)}
 .tab-context button{color:inherit;border:0;background:transparent;text-align:left;padding:8px}.tab-context button:hover{background:var(--bg-hover)}
 .tab-item[data-paired=true]{box-shadow:inset 0 -2px #558dd9}
-.reference-left .reference-pane{order:-1}
-.reference-pane{resize:horizontal;min-width:18%;max-width:82%}
-.reference-pane{resize:none}
 .split-divider{width:6px;flex:none;cursor:col-resize;background:var(--border-subtle);touch-action:none}
 .split-divider:hover,.split-divider:focus{background:#558dd9}
-.reference-left .reference-pane{order:-2}.reference-left .split-divider{order:-1}
 @media(max-width:540px){.workspace-actions .autosave-control{font-size:10px;max-width:62px;white-space:normal;line-height:1.1}.autosave-control svg{display:none}}
+
+
+.document-pane, .pane-content { display: flex; position: relative; min-width: 0; min-height: 0; flex: 1; }
+.document-pane.reference-pane { min-width: 0; border: 0; overflow: hidden; }
+
+.split-divider { order: 1; }
+.pane-activate { position: absolute; inset: 0; z-index: 19; background: transparent; border: 0; cursor: pointer; }
+.pane-activate:focus-visible { outline-offset: -3px; }
+.reference-pane .board-tools { display: none; }
+.tab-item[data-side="left"] { border-radius: 8px 0 0 8px; }
+.tab-item[data-side="right"] { border-radius: 0 8px 8px 0; margin-left: -4px; }
+.tab-item[data-paired="true"] { background: var(--bg-secondary); }
+.tab-item[data-paired="true"].active { background: var(--bg-surface); }
+.dock-grip { color: var(--text-muted); background: transparent; border: 0; border-right: 1px solid var(--border-subtle);
+  align-self: stretch; padding: 0 3px; touch-action: none; cursor: grab; }
+.dock-grip:active { cursor: grabbing; }
+.toolbar { flex-wrap: nowrap; }
+.toolbar[data-floating="true"] { z-index: 45; max-width: calc(100vw - 4px); }
+.app-shell .toolbar[data-rise="true"] .toolbar-flyout { top: auto; bottom: calc(100% + 8px); }
+.app-shell .toolbar[data-rise="false"][data-floating="true"] .toolbar-flyout { bottom: auto; top: calc(100% + 8px); }
+.app-shell:has(.board):not(.dock-bottom) .toolbar-host,
+.app-shell:not(.dock-bottom) .toolbar-host:has([data-floating="true"]) {
+  position: absolute; top: 46px; left: 0; right: 0; background: transparent; pointer-events: none;
+}
+.toolbar-host .toolbar { pointer-events: auto; }
+.app-shell:not(.dock-bottom) .board-tools { top: auto; bottom: 12px; }

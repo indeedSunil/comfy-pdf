@@ -4,6 +4,8 @@ import {
   PDFDocument,
   PDFName,
   PDFRawStream,
+  PDFString,
+  PDFHexString,
   type PDFObject,
   type PDFPage,
 } from 'pdf-lib';
@@ -117,10 +119,37 @@ export function resizeBoard(
   drawPaper(doc, page, paper);
 }
 
+// Keep a small page manifest in Info so opening a notebook needs no page-by-page worker calls.
+export function recordSheets(doc: PDFDocument) {
+  const sheets = doc.getPages().flatMap((page, index) => {
+    const id = page.node.lookup(PDFName.of('EFSheetID'));
+    const spec = page.node.lookup(PDFName.of('EFSheetPaper'));
+    return id instanceof PDFString && spec instanceof PDFString
+      ? [{ index, id: id.decodeText(), paper: spec.decodeText(), ...page.getSize() }] : [];
+  });
+  const info = doc.context.lookup(doc.context.trailerInfo.Info);
+  const key = PDFName.of('EFSheets');
+  if (info instanceof PDFDict) {
+    if (sheets.length) info.set(key, PDFHexString.fromText(JSON.stringify(sheets)));
+    else info.delete(key);
+  } else if (sheets.length) {
+    doc.context.trailerInfo.Info = doc.context.register(doc.context.obj({ EFSheets: PDFHexString.fromText(JSON.stringify(sheets)) }));
+  }
+}
+
+export function setSheetPaper(doc: PDFDocument, page: PDFPage, id: string, paper: Paper) {
+  page.node.set(PDFName.of('EFSheetID'), PDFString.of(id));
+  page.node.set(PDFName.of('EFSheetPaper'), PDFString.of(JSON.stringify(paper)));
+  drawPaper(doc, page, paper);
+}
+
 export async function createNotebook(paper: Paper, width: number, height: number, board: boolean) {
   const doc = await PDFDocument.create();
   const page = doc.addPage([width, height]);
   if (board) doc.setSubject(boardSubject + JSON.stringify(paper));
-  else drawPaper(doc, page, paper);
+  else {
+    setSheetPaper(doc, page, crypto.randomUUID(), paper);
+    recordSheets(doc);
+  }
   return doc.save({ useObjectStreams: false });
 }

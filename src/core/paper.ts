@@ -46,6 +46,7 @@ export function readBoard(subject: unknown): Paper | undefined {
 }
 
 export interface InsertedPage {
+  sourceNumber?: number;
   index: number;
   matchIndex?: number;
   sheetId?: string;
@@ -64,14 +65,14 @@ export interface PaperChanges {
 export function pagePositions(sizes: PageSizePt[]) {
   const positions = new Map<number, number>();
   for (const page of sizes) {
-    if (!page.paper) positions.set(page.sourceNumber ?? page.pageNumber, page.pageNumber);
+    if (!page.paper || page.sourceNumber != null) positions.set(page.sourceNumber ?? page.pageNumber, page.pageNumber);
   }
   return positions;
 }
 
 export function insertedPages(sizes: PageSizePt[]): InsertedPage[] {
-  return sizes.flatMap(({ widthPt, heightPt, paper, sheetId }, index) =>
-    paper ? [{ index, widthPt, heightPt, paper, sheetId }] : [],
+  return sizes.flatMap(({ widthPt, heightPt, paper, sheetId, originalPaper, sourceNumber }, index) =>
+    paper && paper !== originalPaper ? [{ index, widthPt, heightPt, paper, sheetId, sourceNumber }] : [],
   );
 }
 
@@ -86,7 +87,7 @@ export function insertSheet(sizes: PageSizePt[], page: InsertedPage): PageSizePt
   });
   return result.map((item, i) => ({
     ...item,
-    sourceNumber: item.paper ? undefined : (item.sourceNumber ?? item.pageNumber),
+    sourceNumber: item.sourceNumber ?? (item.paper ? undefined : item.pageNumber),
     pageNumber: i + 1,
   }));
 }
@@ -113,4 +114,20 @@ export function paperStyle(paper: Paper, zoom: number, x = 0, y = 0): CSSPropert
     backgroundSize: step + 'px ' + step + 'px',
     backgroundPosition: (x % step) + 'px ' + (y % step) + 'px',
   };
+}
+
+export function restoreSheets(sizes: PageSizePt[], manifest: unknown) {
+  if (typeof manifest !== 'string') return;
+  try {
+    const rows: unknown = JSON.parse(manifest);
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      if (!row || !Number.isInteger(row.index) || !sizes[row.index] ||
+          typeof row.id !== 'string' || !(row.width > 0 && row.height > 0) ||
+          !Number.isFinite(row.width) || !Number.isFinite(row.height)) continue;
+      const paper = readBoard(boardSubject + row.paper);
+      if (paper) sizes[row.index] = { ...sizes[row.index], widthPt: row.width, heightPt: row.height,
+        sourceNumber: row.index + 1, sheetId: row.id, paper, originalPaper: paper };
+    }
+  } catch { /* Ignore unrelated metadata. */ }
 }

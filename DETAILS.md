@@ -20,7 +20,10 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `src/components/Toolbar.tsx` groups the brand menu into document commands, view, storage, help and reset. Dismiss open menus in the capture phase of pointerdown. The workspace must use distinct React keys for documents and covers, even for one tab. Shared keys orphaned whiteboard elements when switching tabs.
 
 ### Workspace navigation
-- `ReferencePane.tsx` in src/components displays an independently paged second tab with PDF.js. Edited tabs use an in-memory PDF snapshot.
+- Split panes in `src/App.tsx` reuse each document's PDF.js proxy or infinite board. The tab strip keeps the pair together in physical pane order when visiting other tabs. Focus the other pane via its tab or canvas. Divider movement preserves zoom and board camera.
+- The annotation dock has a pointer and keyboard move grip. Double-click or press Home on the grip to return to its configured edge. The board background extends behind the top dock.
+- `src/components/BoardPdfImport.tsx` reads selected ranges using PDF.js file-range transport, renders one canvas at a time and places independent JPEG stamps in board coordinates. A batch shares a 32-megapixel raster budget, a 1600-pixel maximum edge and a 24 MiB encoded limit. Offscreen board images are unmounted. Cancel discards an unfinished batch.
+- New notebook pages carry a sheet ID and paper settings. An Info manifest restores generated sheet controls on reopen. Ordinary source pages do not offer color or texture editing.
 - `PageChoices.tsx` renders eight bounded thumbnails at a time. `UpdateNotice.tsx` checks waiting service workers and desktop GitHub releases. The releases target opens a fixed download URL via the existing native link handler.
 - Home clears the active tab selection. Gap inputs use private text annotations in /EFMarginData and preserve page dimensions. Page backgrounds use vector textures and color, with a multiply blend for existing PDF content. Split tabs support focus switching, a draggable divider and context menus.
 
@@ -54,7 +57,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `extension/` — MV3 `manifest.chromium.json`, `manifest.firefox.json`, and shared `background.js` (toolbar launch + *"Open in ComfyPDF"* context menu).
 - `docs/EDGE_PDF_SCIENCE.md` — Legal clean-room analysis of Chromium/Edge PDF viewer mechanics & physics.
 - `docs/HOSTING_AND_PUBLISHING.md` — What to push to GitHub, web hosting, cross-platform CI releases, and Chrome/Edge/Firefox store submission guide.
-- `docs/screenshots/` — Live editor captures in macOS-style frames (`hero-dark.png`, `editor-light.png`) and phone layouts (`mobile.png`) for `README.md`. The illustrated journal is a screenshot fixture.
+- `docs/screenshots/` — Live editor captures in macOS-style frames (`hero-dark.png`, `editor-light.png`, `split-workspace.png`, `whiteboard-import.png`) and phone layouts (`mobile.png`) for `README.md`. The illustrated journal is a screenshot fixture.
 - `docs/ARCHITECTURE.md` — Module boundaries, Tauri IPC contract, web storage, coordinate spaces, and undo/autosave flow.
 - `docs/ROADMAP.md` — Phased milestones (M0–M7) with completion status.
 - `scripts/build-extensions.mjs` — Packages `dist/` into `dist-ext-chromium/`, `dist-ext-firefox/`, and `release/comfypdf-{chromium,firefox}-ext.zip` (strips meta CSP so MV3 manifest CSP applies).
@@ -139,6 +142,7 @@ Repository [indeedSunil/comfy-pdf](https://github.com/indeedSunil/comfy-pdf) · 
 - `npm run inspect-pdf -- <file.pdf>` — Inspect PDF `/Annots` dictionaries.
 
 ## Current Milestone Status
+- [x] ComfyPDF v0.8.0 — Movable dock, paired split tabs, continuous board backgrounds, generated-sheet paper controls, and PDF page import with updated README captures.
 - [x] ComfyPDF v0.6.0 — Password prompts, permission-aware password removal, categorized menus, whiteboard tab isolation, Zen mode, PDF tools, arrows, per-tab covers, export and confirmed resets.
 - [x] ComfyPDF v0.7.0 — Custom page and whiteboard colors/textures, browser-style tab split and cycling, explicit autosave state in the tab bar, page-gap notes, focused PDF tools, F11 Zen mode, update notices and grouped tool previews.
 - [x] Notebook and whiteboard milestone — New and insertable templates, white margins, edge highlights, linked highlight notes, Markdown, custom draw widths and reusable infinite whiteboards.

@@ -143,6 +143,10 @@
 - [x] Add notes in the existing page gap and keep PDF tools available from Home and the brand menu.
 - [x] Offer desktop and PWA update notices and document the updated workspace in the README.
 
+## ComfyPDF v0.8.0
+- [x] Draggable annotation dock, continuous board background and paired tabs with zoom-preserving split panes.
+- [x] Generated-sheet paper controls and selected PDF page import as independent whiteboard images.
+
 ## Future Enhancements
 - [ ] Sidebar page thumbnails
 - [ ] Optional swap of rendering backend to `@embedpdf/pdfium` (Wasm) for 1:1 C++ PDFium parity

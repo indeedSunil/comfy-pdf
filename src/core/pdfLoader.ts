@@ -39,6 +39,7 @@ export function shouldUseVectorFontPaths(): boolean {
 }
 
 export interface PageSizePt {
+  originalPaper?: import('./paper').Paper;
   background?: import('./paper').Paper;
   sourceNumber?: number;
   sheetId?: string;
@@ -49,6 +50,7 @@ export interface PageSizePt {
 }
 
 export interface LoadPdfOptions {
+  signal?: AbortSignal;
   onPassword?: (incorrect: boolean) => Promise<string | null>;
   onProgress?: (loaded: number, total: number) => void;
 }
@@ -78,10 +80,28 @@ export async function destroyPdfDocument(pdfDoc: PDFDocumentProxy): Promise<void
  * to its Web Worker, which would otherwise neuter the caller's buffer needed for in-place saves.
  */
 export async function loadPdfDocument(
-  pdfBytes: Uint8Array,
+  pdfBytes: Uint8Array | File,
   options?: LoadPdfOptions
 ): Promise<PDFDocumentProxy> {
-  const displayBytes = await prepareDisplayBytes(pdfBytes);
+  let rejectRead!: (reason: unknown) => void;
+  const readFailure = new Promise<never>((_, reject) => { rejectRead = reject; });
+  const cancelled = () => rejectRead(new DOMException('PDF import cancelled', 'AbortError'));
+  let source: import('pdfjs-dist/types/src/display/api').DocumentInitParameters;
+  if (pdfBytes instanceof Uint8Array) {
+    source = { data: (await prepareDisplayBytes(pdfBytes)).slice() };
+  } else {
+    const file = pdfBytes;
+    const range = new pdfjsLib.PDFDataRangeTransport(file.size, null);
+    let closed = false;
+    range.abort = () => { closed = true; };
+    range.requestDataRange = (begin, end) => {
+      void file.slice(begin, end).arrayBuffer().then(chunk => {
+        if (!closed) range.onDataRange(begin, new Uint8Array(chunk));
+      }).catch(rejectRead);
+    };
+    source = { range, rangeChunkSize: 256 * 1024, disableAutoFetch: true, disableStream: true };
+  }
+  options?.signal?.throwIfAborted();
   const preferVectorFonts = shouldUseVectorFontPaths();
   let cMapUrl: string | undefined;
   let standardFontDataUrl: string | undefined;
@@ -104,7 +124,7 @@ export async function loadPdfDocument(
   try {
     if (port) owned = { port, wrapper: pdfjsLib.PDFWorker.fromPort({ port }) };
     const loadingTask = pdfjsLib.getDocument({
-      data: displayBytes.slice(),
+      ...source,
       ...(owned ? { worker: owned.wrapper } : {}),
       // CRITICAL: pdf.js asserts !disableFontFace whenever loadSystemFont runs, so keep these mutually exclusive
       disableFontFace: preferVectorFonts,
@@ -132,7 +152,11 @@ export async function loadPdfDocument(
       };
     }
 
-    const doc = await loadingTask.promise;
+    options?.signal?.addEventListener('abort', cancelled, { once: true });
+    const doc = await Promise.race([loadingTask.promise, readFailure]).catch(error => {
+      void loadingTask.destroy?.().catch(() => {});
+      throw error;
+    });
     if (owned) {
       dedicatedWorkers.set(doc, owned);
     }
@@ -141,6 +165,8 @@ export async function loadPdfDocument(
     if (owned) releaseWorker(owned);
     else port?.terminate();
     throw err;
+  } finally {
+    options?.signal?.removeEventListener('abort', cancelled);
   }
 }
 

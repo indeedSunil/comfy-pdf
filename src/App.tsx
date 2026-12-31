@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { defaultPaper, insertedPages, insertSheet, pagePositions, readBoard, type InsertedPage, type Paper } from './core/paper';
+import { defaultPaper, insertedPages, insertSheet, pagePositions, readBoard, restoreSheets, type InsertedPage, type Paper } from './core/paper';
 import { boardBounds } from './core/board';
 import { Whiteboard } from './components/Whiteboard';
 import { NewTabDialog, PaperDialog } from './components/PaperDialog';
-import { ReferencePane } from './components/ReferencePane';
+import { BoardPdfImport } from './components/BoardPdfImport';
 import { UpdateNotice } from './components/UpdateNotice';
 import { PasswordDialog, type PasswordRequest } from './components/PasswordDialog';
 import { MarkdownDialog } from './components/MarkdownDialog';
@@ -135,6 +135,7 @@ interface TabRuntime {
   compact?: boolean;
   detached?: boolean;
   viewportWidth: number;
+  splitView: boolean;
   hydration: Promise<Error | null>;
   inFlightPromise: Promise<boolean> | null;
   autosaveTimer: number | null;
@@ -162,10 +163,11 @@ function snapshot(tab: PdfTabState): HistorySnapshot {
   return { annotations, deletedKeys, board, pageSizes };
 }
 
+const noop = () => {};
+
 export default function App() {
-  const [referencePercent,setReferencePercent]=useState(50);
-  const [referenceLeft,setReferenceLeft]=useState(false);
-  const [splitId,setSplitId]=useState<string|null>(null);
+  const [leftPercent, setLeftPercent] = useState(50);
+  const [splitPair, setSplitPair] = useState<[string, string] | null>(null);
   const [passwordRequests, setPasswordRequests] = useState<PasswordRequest[]>([]);
   const [panel,setPanel] = useState<Panel|null>(null);
   const [dialog, setDialog] = useState<'background' | 'tab' | 'new' | 'insert' | 'board' | null>(null);
@@ -245,11 +247,13 @@ export default function App() {
   const lastEraseGestureIdRef = useRef<string | null>(null);
 
   const activeTab = tabs.find((t) => t.tabId === activeTabId) ?? null;
-  useEffect(()=>{
-    if(splitId && (!activeTab || splitId===activeTab.tabId || !tabs.some(tab=>tab.tabId===splitId)))setSplitId(null);
-  },[splitId,tabs,activeTab]);
+  useEffect(() => {
+    if (splitPair?.some(id => !tabs.some(tab => tab.tabId === id))) setSplitPair(null);
+  }, [splitPair, tabs]);
   const {zen,toggle:toggleZen} = useZenMode(!!activeTab);
-  const View = activeTab?.board ? Whiteboard : PdfViewport;
+  const referenceTab = activeTab && splitPair?.includes(activeTab.tabId)
+    ? tabs.find(tab => splitPair.includes(tab.tabId) && tab !== activeTab) : undefined;
+  const [importBoardId, setImportBoardId] = useState<string | null>(null);
   // PDF.js searches and resolves chapter destinations against the immutable source.
   const pageNumbers = useMemo(() => activeTab && activeTab.pageSizes.length !== activeTab.pdfDoc.numPages
     ? pagePositions(activeTab.pageSizes) : null, [activeTab?.pageSizes, activeTab?.pdfDoc]);
@@ -269,6 +273,7 @@ export default function App() {
     if (!rt) {
       rt = {
         viewportWidth: window.innerWidth,
+        splitView: false,
         hydration: Promise.resolve(null),
         inFlightPromise: null,
         autosaveTimer: null,
@@ -640,11 +645,12 @@ export default function App() {
       }
 
       const info = await nextPdfDoc.getMetadata().then(m => m.info as {
-        EncryptFilterName?: string; Subject?: unknown;
+        EncryptFilterName?: string; Subject?: unknown; Custom?: { EFSheets?: unknown };
       }).catch(() => undefined);
       // Some files permit reading without a password but require one to edit.
       protectedPdf ||= Boolean(info?.EncryptFilterName);
       const board = !protectedPdf && sizes.length === 1 ? readBoard(info?.Subject) : undefined;
+      if (!protectedPdf && !board) restoreSheets(sizes, info?.Custom?.EFSheets);
       const viewWidth = window.innerWidth;
       const fit = sizes.length
         ? fitPageZoom(viewWidth, sizes[0].widthPt, viewWidth <= 640)
@@ -1625,6 +1631,15 @@ export default function App() {
     setActiveTabId(tabId);
   }, []);
 
+  const pairTab = (id: string) => {
+    const other = activeTabId && activeTabId !== id ? activeTabId : tabs.find(tab => tab.tabId !== id)?.tabId;
+    if (!other) return;
+    const left = id === activeTabId ? id : other;
+    setSplitPair([left, left === id ? other : id]);
+    setLeftPercent(50);
+    handleSelectTab(left);
+  };
+
   const finalizeCloseTab = useCallback(
     (tabId: string) => {
       clearTabAutosaveTimer(tabId);
@@ -2005,6 +2020,7 @@ export default function App() {
     [handleCurrentPageChange]
   );
 
+  const splitView = !!referenceTab;
   const handleViewportWidthMeasure = useCallback((widthPx: number) => {
     const tabId = activeTabIdRef.current;
     if (!tabId || widthPx <= 0) return;
@@ -2012,16 +2028,16 @@ export default function App() {
     const runtime = getOrCreateRuntime(tabId);
     const previousWidth = runtime.viewportWidth;
     runtime.viewportWidth = widthPx;
-    if (Math.abs(previousWidth - widthPx) < 1) return;
-
-    // Refit on rotation or split-screen resize. Height-only keyboard changes leave zoom alone.
+    const wasSplit = runtime.splitView;
+    runtime.splitView = splitView;
+    if (splitView || wasSplit || Math.abs(previousWidth - widthPx) < 1) return;
     commitTabState(tabId, (tab) => {
       if (!tab.pageSizes.length || (window.innerWidth > 1024 && tab.preFitZoom === null)) return tab;
       const widest = tab.pageSizes.reduce((max, page) => Math.max(max, page.widthPt), 0);
       const zoom = fitPageZoom(widthPx, widest, window.innerWidth <= 640);
       return tab.zoom === zoom ? tab : { ...tab, zoom };
     });
-  }, [commitTabState]);
+  }, [commitTabState, splitView]);
 
   const handlePageIntrinsicSize = useCallback(
     (pageNumber: number, widthPt: number, heightPt: number) => {
@@ -2250,7 +2266,10 @@ export default function App() {
     if (!activeTab) return;
     setDialog(null);
     if(dialog==='background'){
-      applyActiveTabMutation(curr=>({...curr,pageSizes:curr.pageSizes.map((page,i)=>i!==activeTab.currentPage-1?page:page.paper?{...page,paper:sheet.paper}:{...page,background:sheet.paper})}));
+      const index = activeTab.currentPage - 1;
+      applyActiveTabMutation(curr => curr.pageSizes[index]?.paper ? {
+        ...curr, pageSizes: curr.pageSizes.map((page, i) => i === index ? { ...page, paper: sheet.paper } : page),
+      } : null);
       return;
     }
     if (activeTab.board) {
@@ -2347,6 +2366,15 @@ export default function App() {
     <div
       className={`app-shell ${zen ? 'zen' : ''} ${toolbarPosition === 'bottom' ? 'dock-bottom' : ''}`}
     >
+      {activeTab?.board && importBoardId === activeTab.tabId && <BoardPdfImport
+        center={activeTab.camera ?? { x: 0, y: 0 }}
+        onClose={() => setImportBoardId(null)}
+        onImport={items => {
+          if (activeTabIdRef.current !== importBoardId) return;
+          applyActiveTabMutation(curr => ({ ...curr, annotations: [...curr.annotations, ...items] }));
+          setToolMode('select');
+          setImportBoardId(null);
+        }} />}
       <WindowResizeHandles /><UpdateNotice/>
       <input
         ref={imageInputRef}
@@ -2441,22 +2469,19 @@ export default function App() {
       )}
 
       <Toolbar
-        split={!!splitId} onSplit={()=>setSplitId(splitId?null:tabs.find(t=>t.tabId!==activeTabId)?.tabId??null)}
-        onBackground={()=>setDialog(activeTab?.board?"board":"background")}
-        onHome={()=>{setSplitId(null);activeTabIdRef.current=null;setActiveTabId(null);}}
+        split={splitView} onSplit={() => {
+          if (splitView) setSplitPair(null);
+          else if (activeTabId) pairTab(activeTabId);
+        }}
+        onBackground={activeTab?.board || activeTab?.pageSizes[activeTab.currentPage - 1]?.paper
+          ? () => setDialog(activeTab.board ? "board" : "background") : undefined}
+        onHome={()=>{activeTabIdRef.current=null;setActiveTabId(null);}}
         tabs={{
           tabs,
           activeTabId,
-          secondaryId:splitId,
-          onPair:id=>{
-            if(id===splitId){setSplitId(null);return;}
-            if(!activeTabId)handleSelectTab(tabs.find(t=>t.tabId!==id)!.tabId);
-            setReferenceLeft(false);setSplitId(id===activeTabId?tabs.find(t=>t.tabId!==id)?.tabId??null:id);
-          },
-          onSelectTab: id=>{
-            if(splitId===id){setSplitId(activeTabId);setReferenceLeft(v=>!v);}
-            handleSelectTab(id);
-          },
+          pairedTabs: splitPair,
+          onPair: id => splitPair?.includes(id) ? setSplitPair(null) : pairTab(id),
+          onSelectTab: handleSelectTab,
           onCloseTab: (id) => void handleCloseTab(id),
           onNewTab: () => setDialog('tab'),
         }}
@@ -2594,7 +2619,7 @@ export default function App() {
           </button>
         </div>
       )}
-      <div className={"workspace-body"+(splitId&&referenceLeft?" reference-left":"")}>
+      <div className="workspace-body">
         {activeTab && !activeTab.board && (
           <PdfSidebar
             tabKey={activeTab.tabId}
@@ -2612,75 +2637,87 @@ export default function App() {
           />
         )}
 
-        {activeTab ? (
-          <View
-            key={`document-${activeTab.tabId}`}
-            onGapNote={(page,text)=>applyActiveTabMutation(curr=>{
-              const previous=curr.annotations.find(a=>a.pageIndex===page-1 && a.type==='text' && a.gapNote);
-              const others=curr.annotations.filter(a=>a!==previous);
-              return {...curr,annotations:text?[...others,{...activeDocSettings.textStyle,id:previous?.id??crypto.randomUUID(),type:'text',gapNote:true,createdByApp:true,pageIndex:page-1,x:0,y:0,width:activeTab.pageSizes[page-1].widthPt,text}]:others};
-            })}
-            protectedPdf={activeTab.protectedPdf}
-            board={activeTab.board}
-            camera={activeTab.camera}
-            onCamera={(camera) => commitTabState(activeTab.tabId, (prev) => ({ ...prev, camera }))}
-            onPaper={() => setDialog('board')}
-            onFitBoard={() => handleFitWidth(false)}
-            whiteMargins={!!activeDocSettings.whiteMargins}
-            onComment={handleComment}
-            tabKey={activeTab.tabId}
-            pdfDoc={activeTab.pdfDoc}
-            pageSizes={activeTab.pageSizes}
-            zoom={activeTab.zoom}
-            theme={theme}
-            sideMarginsExpanded={activeDocSettings.sideMarginsExpanded}
-            initialScroll={{
-              scrollLeft: activeTab.scrollLeft,
-              scrollTop: activeTab.scrollTop,
-            }}
-            toolMode={activeTab.protectedPdf ? 'select' : toolMode}
-            highlightColor={activeDocSettings.highlightColor}
-            inkColor={activeDocSettings.inkColor}
-            inkWidth={activeDocSettings.inkWidth}
-            eraserMode={activeDocSettings.eraserMode}
-            eraserSize={activeDocSettings.eraserSize}
-            textStyle={activeDocSettings.textStyle}
-            shapeStyle={activeDocSettings.shapeStyle}
-            noteColor={activeDocSettings.noteColor}
-            noteFont={activeDocSettings.noteFont}
-            annotations={activeTab.annotations}
-            findMatch={findRequest?.tabId === activeTab.tabId ? displayedMatch : null}
-            jumpRequest={jumpRequest}
-            imageSelectionRequest={imageSelectionRequest}
-            dropTargetResolverRef={dropTargetResolverRef}
-            onZoomChange={handleZoomChange}
-            onCurrentPageChange={handleCurrentPageChange}
-            onScrollPositionChange={handleScrollPositionChange}
-            onDropPdfFile={(file) => void handleDropFile(file)}
-            onDropImageFile={(file, pageIdx, dropPt) => void insertImageBlob(file, pageIdx, dropPt)}
-            onViewportWidthMeasure={handleViewportWidthMeasure}
-            onPageIntrinsicSize={handlePageIntrinsicSize}
-            onAddHighlights={handleAddHighlights}
-            onRecolorHighlight={handleRecolorHighlight}
-            onDeleteHighlight={handleDeleteHighlight}
-            onAddText={toolMode === 'markdown' ? setMarkdown : handleAddText}
-            onUpdateText={handleUpdateText}
-            onTextDefaults={handleTextStyleChange}
-            onDeleteText={handleDeleteText}
-            onAddNote={handleAddNote}
-            onUpdateNote={handleUpdateNote}
-            onDeleteNote={handleDeleteNote}
-            onAddShape={handleAddShape}
-            onUpdateShape={handleUpdateShape}
-            onDeleteShape={handleDeleteShape}
-            onUpdateImage={handleUpdateImage}
-            onDeleteImage={handleDeleteImage}
-            onAddInk={handleAddInk}
-            onEraseIds={handleEraseIds}
-            onPartialErase={handlePartialErase}
-            onDrawingStateChange={handleDrawingStateChange}
-          />
-        ) : (
+        {activeTab ? [activeTab, ...(referenceTab ? [referenceTab] : [])].map(tab => {
+          const focused = tab.tabId === activeTabId;
+          const left = splitPair?.[0] === tab.tabId;
+          const View = tab.board ? Whiteboard : PdfViewport;
+          return <div key={tab.tabId} className={focused ? 'document-pane' : 'document-pane reference-pane'}
+            style={referenceTab ? { order: left ? 0 : 2,
+              flex: (left ? leftPercent : 100 - leftPercent) + ' 1 0%' } : undefined}>
+            <div className="pane-content" inert={!focused}>
+              <View
+                key={`document-${tab.tabId}-${focused}`}
+                onGapNote={(page,text)=>applyActiveTabMutation(curr=>{
+                  const previous=curr.annotations.find(a=>a.pageIndex===page-1 && a.type==='text' && a.gapNote);
+                  const others=curr.annotations.filter(a=>a!==previous);
+                  return {...curr,annotations:text?[...others,{...tab.settings.textStyle,id:previous?.id??crypto.randomUUID(),type:'text',gapNote:true,createdByApp:true,pageIndex:page-1,x:0,y:0,width:tab.pageSizes[page-1].widthPt,text}]:others};
+                })}
+                protectedPdf={tab.protectedPdf}
+                board={tab.board}
+                camera={tab.camera}
+                onCamera={(camera) => commitTabState(tab.tabId, (prev) => ({ ...prev, camera }))}
+                onImportPdf={() => setImportBoardId(tab.tabId)}
+                onPaper={() => setDialog('board')}
+                onFitBoard={() => handleFitWidth(false)}
+                whiteMargins={!!tab.settings.whiteMargins}
+                onComment={handleComment}
+                tabKey={tab.tabId}
+                pdfDoc={tab.pdfDoc}
+                pageSizes={tab.pageSizes}
+                zoom={tab.zoom}
+                theme={theme}
+                sideMarginsExpanded={tab.settings.sideMarginsExpanded}
+                initialScroll={{
+                  scrollLeft: tab.scrollLeft,
+                  scrollTop: tab.scrollTop,
+                }}
+                toolMode={tab.protectedPdf ? 'select' : toolMode}
+                highlightColor={tab.settings.highlightColor}
+                inkColor={tab.settings.inkColor}
+                inkWidth={tab.settings.inkWidth}
+                eraserMode={tab.settings.eraserMode}
+                eraserSize={tab.settings.eraserSize}
+                textStyle={tab.settings.textStyle}
+                shapeStyle={tab.settings.shapeStyle}
+                noteColor={tab.settings.noteColor}
+                noteFont={tab.settings.noteFont}
+                annotations={tab.annotations}
+                findMatch={findRequest?.tabId === tab.tabId ? displayedMatch : null}
+                jumpRequest={jumpRequest}
+                imageSelectionRequest={focused ? imageSelectionRequest : null}
+                dropTargetResolverRef={focused ? dropTargetResolverRef : undefined}
+                onZoomChange={focused ? handleZoomChange : noop}
+                onCurrentPageChange={focused ? handleCurrentPageChange : noop}
+                onScrollPositionChange={focused ? handleScrollPositionChange : noop}
+                onDropPdfFile={(file) => void handleDropFile(file)}
+                onDropImageFile={(file, pageIdx, dropPt) => void insertImageBlob(file, pageIdx, dropPt)}
+                onViewportWidthMeasure={focused ? handleViewportWidthMeasure : noop}
+                onPageIntrinsicSize={focused ? handlePageIntrinsicSize : undefined}
+                onAddHighlights={handleAddHighlights}
+                onRecolorHighlight={handleRecolorHighlight}
+                onDeleteHighlight={handleDeleteHighlight}
+                onAddText={toolMode === 'markdown' ? setMarkdown : handleAddText}
+                onUpdateText={handleUpdateText}
+                onTextDefaults={handleTextStyleChange}
+                onDeleteText={handleDeleteText}
+                onAddNote={handleAddNote}
+                onUpdateNote={handleUpdateNote}
+                onDeleteNote={handleDeleteNote}
+                onAddShape={handleAddShape}
+                onUpdateShape={handleUpdateShape}
+                onDeleteShape={handleDeleteShape}
+                onUpdateImage={handleUpdateImage}
+                onDeleteImage={handleDeleteImage}
+                onAddInk={handleAddInk}
+                onEraseIds={handleEraseIds}
+                onPartialErase={handlePartialErase}
+                onDrawingStateChange={focused ? handleDrawingStateChange : noop}
+              />
+            </div>
+            {!focused && <button className="pane-activate" aria-label={'Focus ' + tab.docHandle.fileName}
+              onClick={() => handleSelectTab(tab.tabId)} />}
+          </div>;
+        }) : (
           <div className="empty-state home">
             <div className="home-content">
               <header className="home-heading">
@@ -2779,11 +2816,27 @@ export default function App() {
           </div>
         )}
 
-        {activeTab && splitId && tabs.some(t=>t.tabId!==activeTabId) && <>
-          <div className="split-divider" role="separator" tabIndex={0} aria-label="Resize split panes" aria-orientation="vertical" aria-valuenow={Math.round(referencePercent)} onKeyDown={e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();setReferencePercent(v=>Math.max(22,Math.min(78,v+(e.key==="ArrowRight"?1:-1)*(referenceLeft?5:-5))));}}} onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){const r=e.currentTarget.parentElement!.getBoundingClientRect();const x=(e.clientX-r.left)/r.width*100;setReferencePercent(Math.max(22,Math.min(78,referenceLeft?x:100-x)));}}}/>
-          <ReferencePane width={referencePercent}
-          activate={(id,page)=>{setSplitId(activeTabId);setReferenceLeft(v=>!v);handleSelectTab(id);handleJumpToPage(page);}}
-          tabs={tabs.filter(t=>t.tabId!==activeTabId)} selected={splitId} select={setSplitId} close={()=>setSplitId(null)}/></>}
+        {activeTab && referenceTab && (
+          <div className="split-divider" role="separator" tabIndex={0}
+            aria-label="Resize split panes" aria-orientation="vertical"
+            aria-valuemin={22} aria-valuemax={78} aria-valuenow={Math.round(leftPercent)}
+            onKeyDown={e => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              e.preventDefault();
+              const step = e.key === 'ArrowRight' ? 5 : -5;
+              setLeftPercent(value => Math.max(22, Math.min(78, value + step)));
+            }}
+            onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={e => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const panes = e.currentTarget.parentElement!.querySelectorAll('.document-pane');
+              const [a, b] = Array.from(panes, pane => pane.getBoundingClientRect());
+              if (!a || !b) return;
+              const left = 100 * (e.clientX - Math.min(a.left, b.left)) / (a.width + b.width);
+              setLeftPercent(Math.max(22, Math.min(78, left)));
+            }}
+          />
+        )}
         {isGlobalDragActive && (
           <div className="drop-overlay global-drop-overlay">
             <span>

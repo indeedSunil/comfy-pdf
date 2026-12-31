@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Grid2X2, Hand, Scan } from 'lucide-react';
+import { Grid2X2, Hand, Scan, FileInput } from 'lucide-react';
 import { clampZoom, type PdfPoint } from '../core/coords';
 import { translate } from '../core/board';
 import { paperStyle, type Paper } from '../core/paper';
@@ -12,6 +12,7 @@ type Props = PdfViewportProps & {
   board?: Paper;
   camera?: PdfPoint;
   onCamera: (point: PdfPoint) => void;
+  onImportPdf: () => void;
   onPaper: () => void;
   onFitBoard: () => void;
 };
@@ -61,7 +62,8 @@ export function Whiteboard(props: Props) {
       return local;
     };
   }, [x, y]);
-  const fromWorld = useMemo(() => props.annotations.map(projection), [props.annotations, projection]);
+  const fromWorld = useMemo(() => props.annotations.filter(a => a.type !== 'image' || a.id === image ||
+    (a.x <= x + w / zoom && a.x + a.width >= x && a.y >= y && a.y - a.height <= y + h / zoom)).map(projection), [props.annotations, projection, image, x, y, w, h, zoom]);
   const updateText = useCallback(
     (id: string, patch: Partial<TextAnnotation>) => {
       onUpdateText(id, {
@@ -199,6 +201,9 @@ export function Whiteboard(props: Props) {
       }}
     >
       <div className="board-tools">
+        <button className="icon-btn" title="Import PDF pages" aria-label="Import PDF pages" onClick={props.onImportPdf}>
+          <FileInput size={16} />
+        </button>
         <button
           className={'icon-btn ' + (hand ? 'active' : '')}
           aria-pressed={hand}

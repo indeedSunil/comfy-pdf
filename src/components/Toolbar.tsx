@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
-  House, Columns2, Timer, ArrowLeft,
+  House, GripVertical, Columns2, Timer, ArrowLeft,
   ChevronRight,
   SlidersHorizontal,
   HardDrive,
@@ -99,7 +99,7 @@ interface ToolbarProps {
   sideMarginsExpanded: boolean;
   whiteMargins: boolean;
   board: boolean;
-  onBackground:()=>void;
+  onBackground?:()=>void;
   onPaper: () => void;
   onToggleWhiteMargins: () => void;
   sidebarOpen: boolean;
@@ -251,6 +251,24 @@ export function Toolbar({
   onRequestWebStorageToggle,
   onClearWebStorage,
 }: ToolbarProps) {
+  const dock = useRef<HTMLElement>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  function boundDock(x: number, y: number) {
+    const rect = dock.current!.getBoundingClientRect();
+    const top = document.querySelector('.tab-bar')?.getBoundingClientRect().bottom ?? 0;
+    return { x: Math.max(0, Math.min(innerWidth - rect.width, x)),
+      y: Math.max(top, Math.min(innerHeight - rect.height, y)) };
+  }
+  useEffect(() => setPosition(null), [toolbarPosition]);
+  useEffect(() => {
+    if (!position || !dock.current) return;
+    const resize = () => setPosition(prev => prev && boundDock(prev.x, prev.y));
+    const observer = new ResizeObserver(resize);
+    observer.observe(dock.current);
+    window.addEventListener('resize', resize);
+    return () => { observer.disconnect(); window.removeEventListener('resize', resize); };
+  }, [!!position, hasDocument, protectedPdf]);
   const [section, setSection] = useState<
     'View & layout' | 'Saving & storage' | 'Help & feedback' | 'Clear & reset' | null
   >(null);
@@ -473,7 +491,7 @@ export function Toolbar({
               )}
               {(!board || hasDocument) && (
                 <div className="menu-group">
-                {hasDocument && !protectedPdf && <button className="menu-action-item" onClick={()=>runAction(onBackground)}><Grid2X2/>Paper color & texture</button>}
+                {hasDocument && !protectedPdf && onBackground && <button className="menu-action-item" onClick={()=>runAction(onBackground)}><Grid2X2/>Paper color & texture</button>}
                 <button className="menu-action-item" onClick={()=>runAction(onHome)}><House/>Home</button>
                   <h3>{board ? 'Whiteboard' : hasDocument ? 'Document' : 'Workspace'}</h3>
                   {protectedPdf && (
@@ -855,7 +873,31 @@ export function Toolbar({
       />
       {hasDocument && !protectedPdf && (
         <div className="toolbar-host">
-          <header className="toolbar">
+          <header ref={dock} className="toolbar"
+            data-floating={!!position} data-rise={position && position.y > innerHeight / 2}
+            style={position ? { position: 'fixed', left: position.x, top: position.y } : undefined}>
+            <button type="button" className="dock-grip" aria-label="Move annotation dock"
+              title="Drag to move · Arrow keys to adjust · Double-click to reset"
+              onPointerDown={e => {
+                if (e.button !== 0) return;
+                const rect = dock.current!.getBoundingClientRect();
+                drag.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={e => {
+                if (drag.current && e.currentTarget.hasPointerCapture(e.pointerId))
+                  setPosition(boundDock(e.clientX - drag.current.x, e.clientY - drag.current.y));
+              }}
+              onLostPointerCapture={() => { drag.current = null; }}
+              onDoubleClick={() => setPosition(null)}
+              onKeyDown={e => {
+                if (e.key === 'Home') setPosition(null);
+                if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+                e.preventDefault();
+                const rect = dock.current!.getBoundingClientRect();
+                setPosition(boundDock(rect.left + (e.key === 'ArrowRight' ? 12 : e.key === 'ArrowLeft' ? -12 : 0),
+                  rect.top + (e.key === 'ArrowDown' ? 12 : e.key === 'ArrowUp' ? -12 : 0)));
+              }}><GripVertical size={15} /></button>
             <div className="toolbar-group toolbar-tools">
               <div className="tool-strip" role="group" aria-label="Annotation tools">
                 <button

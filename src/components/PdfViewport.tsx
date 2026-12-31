@@ -1183,7 +1183,7 @@ export function PdfViewport({
               whiteMargins={whiteMargins}
               sourceNumber={page.sourceNumber}
               sheetTint={page.background ? paperStyle(page.background,zoom):undefined}
-              paperBackground={page.paper ? paperStyle(page.paper, zoom) : undefined}
+              paperBackground={page.paper && page.paper !== page.originalPaper ? paperStyle(page.paper, zoom) : undefined}
               findQuery={findMatch?.query ?? ''}
               activeMatch={findMatch?.page === page.pageNumber ? findMatch : null}
               onRevealMatch={revealMatch}

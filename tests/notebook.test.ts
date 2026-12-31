@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 import { createNotebook } from '../src/core/pdfPaper';
 import {
   boardSubject,
@@ -8,6 +8,7 @@ import {
   insertedPages,
   pagePositions,
   readBoard,
+  restoreSheets,
   type Paper,
 } from '../src/core/paper';
 import { readAnnotationsFromPdf, writeAnnotationsToPdf } from '../src/core/pdfSerializer';
@@ -181,4 +182,44 @@ describe('Infinite whiteboard', () => {
     expect(readBoard(boardSubject + '{')).toBeUndefined();
     expect(readBoard(boardSubject + JSON.stringify({ ...paper, density: 0 }))).toBeUndefined();
   });
+});
+
+it('reopens generated sheets and changes their paper in place beside ordinary pages', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([420, 600]);
+  const mixed = await writeAnnotationsToPdf(await doc.save(), [], new Set(), {
+    inserted: [{ index: 1, widthPt: 300, heightPt: 400, sheetId: 'inserted', paper }],
+  });
+  const reopened = await PDFDocument.load(mixed);
+  const info = reopened.context.lookup(reopened.context.trailerInfo.Info, PDFDict);
+  const sizes = reopened.getPages().map((page, i) => ({
+    pageNumber: i + 1, widthPt: page.getWidth(), heightPt: page.getHeight(),
+  }));
+  restoreSheets(sizes, info.lookup(PDFName.of('EFSheets'), PDFHexString).decodeText());
+  expect(sizes[0]).not.toHaveProperty('paper');
+  expect(sizes[1]).toMatchObject({ paper, sheetId: 'inserted', sourceNumber: 2 });
+  expect(insertedPages(sizes)).toEqual([]);
+  const recolored = { ...paper, color: '#aaccff' };
+  const edits = insertedPages([sizes[0], { ...sizes[1], paper: recolored }]);
+  const saved = await PDFDocument.load(await writeAnnotationsToPdf(mixed, [], new Set(), { inserted: edits }));
+  expect(saved.getPageCount()).toBe(2);
+  expect(saved.getPage(0).node.get(PDFName.of('EFSheetPaper'))).toBeUndefined();
+  expect(saved.getPage(1).node.lookup(PDFName.of('EFSheetPaper'), PDFString).decodeText()).toBe(JSON.stringify(recolored));
+});
+
+it('shares one JPEG stream between the board stamp and its saved appearance', async () => {
+  const dataBase64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAACAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
+  const image: Annotation = { id: 'board-page', type: 'image', pageIndex: 0, x: -25, y: 50,
+    width: 240, height: 240, aspectRatio: 1, opacity: 1, mimeType: 'image/jpeg', dataBase64, createdByApp: true };
+  let bytes = await createNotebook(paper, 600, 800, true);
+  for (let i = 0; i < 2; i++) {
+    bytes = await writeAnnotationsToPdf(bytes, [image], new Set(), { board: paper });
+    const items = await readAnnotationsFromPdf(bytes);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ type: 'image', dataBase64, width: 240, height: 240 });
+    const pdf = await PDFDocument.load(bytes);
+    const stamp = pdf.getPage(0).node.Annots()!.lookup(0, PDFDict);
+    const stream = stamp.lookup(PDFName.of('EFImageData'));
+    expect(stream instanceof PDFRawStream && stream.dict.lookup(PDFName.of('Filter'))).toEqual(PDFName.of('DCTDecode'));
+  }
 });
