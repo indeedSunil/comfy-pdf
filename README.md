@@ -22,11 +22,6 @@ Fast, open-source PDF reader and annotator for **Linux**, **Windows**, **macOS**
 
 ## Features
 
-### Password-protected PDFs
-
-Open a protected PDF and enter its password to read it. Choose **Remove password** in the tab bar to make an editable copy.
-
-Enter the current password. Some documents require the owner password to allow changes. ComfyPDF opens the unlocked result in a new tab and leaves the original protected. Choose **Save As** to keep the unlocked file. Passwords are processed locally.
 
 ### Workspace navigation
 
